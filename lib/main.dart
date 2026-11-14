@@ -1,16 +1,27 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'screens/home_screen.dart';
+
 void main() {
-  runApp(const MainApp());
+  runApp(const GestorMultimediaApp());
 }
 
-class MainApp extends StatelessWidget {
-  const MainApp({super.key});
+class GestorMultimediaApp extends StatelessWidget {
+  const GestorMultimediaApp({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return const MaterialApp(
-      home: Scaffold(body: Center(child: Text('Ebazango esta buena!'))),
+    return MaterialApp(
+      title: 'Gestor multimedia',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.indigo,
+          brightness: Brightness.dark,
+        ),
+        useMaterial3: true,
+      ),
+      home: const HomeScreen(),
     );
   }
 }
