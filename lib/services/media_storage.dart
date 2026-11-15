@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
@@ -79,15 +80,15 @@ class MediaStorage {
 
       final alreadyThere = await dest.exists();
       if (!alreadyThere) {
-        // Se copia con extensión .part y se renombra al terminar:
-        // así nunca queda un archivo a medias con el nombre definitivo.
         partFile = File('${dest.path}.part');
         await source.copy(partFile.path);
         await partFile.rename(dest.path);
         partFile = null;
-        // Conservamos la fecha original (hasta que haya base de datos).
-        await dest.setLastModified(asset.createDateTime);
       }
+
+      // Conservamos la fecha original (también en duplicados, así se corrige).
+      await dest.setLastModified(asset.createDateTime);
+      debugPrint('Fecha original ${asset.createDateTime} -> guardada ${await dest.lastModified()}');
 
       // Verificación: el contenido guardado debe ser idéntico al original.
       final destHash = await _hashFile(dest);

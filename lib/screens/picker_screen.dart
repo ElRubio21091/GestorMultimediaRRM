@@ -52,9 +52,14 @@ class _PickerScreenState extends State<PickerScreen> {
     }
 
     // Un único álbum con TODO (imágenes y videos).
-    final albums = await PhotoManager.getAssetPathList(
+        final albums = await PhotoManager.getAssetPathList(
       onlyAll: true,
       type: RequestType.common,
+      filterOption: FilterOptionGroup(
+        orders: [
+          OrderOption(type: OrderOptionType.createDate, asc: false),
+        ],
+      ),
     );
     if (!mounted) return;
 
