@@ -1,13 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'screens/home_screen.dart';
+import 'services/media_storage.dart';
 
-void main() {
-  runApp(const GestorMultimediaApp());
+Future<void> main() async {
+  // Necesario para usar plugins antes de runApp.
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Abre (o crea) la carpeta privada antes de mostrar nada.
+  final storage = await MediaStorage.open();
+
+  runApp(GestorMultimediaApp(storage: storage));
 }
 
 class GestorMultimediaApp extends StatelessWidget {
-  const GestorMultimediaApp({super.key});
+  const GestorMultimediaApp({super.key, required this.storage});
+
+  final MediaStorage storage;
 
   @override
   Widget build(BuildContext context) {
@@ -21,7 +30,7 @@ class GestorMultimediaApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: const HomeScreen(),
+      home: HomeScreen(storage: storage),
     );
   }
 }
