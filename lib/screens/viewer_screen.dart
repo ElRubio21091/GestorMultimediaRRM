@@ -289,10 +289,14 @@ class _ViewerScreenState extends State<ViewerScreen> {
                 children: [
                   for (final tag in current.tags)
                     Chip(
-                      label: Text(tag),
+                      label: Text(
+                        '${(current.tagKinds[tag] ?? TagKind.normal).label}: $tag',
+                      ),
                       visualDensity: VisualDensity.compact,
                       side: BorderSide.none,
-                      backgroundColor: Colors.white24,
+                      backgroundColor: _kindColor(
+                        current.tagKinds[tag] ?? TagKind.normal,
+                      ),
                       labelStyle: const TextStyle(color: Colors.white),
                     ),
                 ],
@@ -303,6 +307,12 @@ class _ViewerScreenState extends State<ViewerScreen> {
       ),
     );
   }
+
+  Color _kindColor(TagKind kind) => switch (kind) {
+    TagKind.franchise => Colors.deepPurple.shade700,
+    TagKind.character => Colors.teal.shade700,
+    TagKind.normal => Colors.blueGrey.shade700,
+  };
 
   String _formatDuration(Duration value) {
     final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');

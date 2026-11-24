@@ -67,7 +67,7 @@ class MediaStorage {
     required DateTime date,
     required int size,
     String? thumbnailPath,
-    List<String> tags = const <String>[],
+    List<TagEntry> tags = const <TagEntry>[],
   }) async {
     await _db.upsertMedia(
       hash: hash,
@@ -78,7 +78,7 @@ class MediaStorage {
       thumbnailPath: thumbnailPath,
     );
     for (final tag in tags) {
-      await _db.addTagToMedia(hash, tag);
+      await _db.addTagToMedia(hash, tag.name, tag.kind);
     }
   }
 
@@ -147,10 +147,22 @@ class MediaStorage {
     excludeTags: excludeTags,
   );
 
-  Future<List<String>> loadAllTags() => _db.loadAllTags();
+  Future<List<String>> loadAllTags({TagKind? kind}) =>
+      _db.loadAllTags(kind: kind);
 
-  Future<void> addTagToMedia(String mediaId, String tag) =>
-      _db.addTagToMedia(mediaId, tag);
+  Future<Map<String, TagKind>> loadTagKinds() => _db.loadTagKinds();
+
+  Future<List<String>> charactersForFranchise(String franchise) =>
+      _db.charactersForFranchise(franchise);
+
+  Future<void> addTagToMedia(
+    String mediaId,
+    String tag, [
+    TagKind kind = TagKind.normal,
+  ]) => _db.addTagToMedia(mediaId, tag, kind);
+
+  Future<void> setTagKind(String tag, TagKind kind) =>
+      _db.setTagKind(tag, kind);
 
   Future<void> removeTagFromMedia(String mediaId, String tag) =>
       _db.removeTagFromMedia(mediaId, tag);

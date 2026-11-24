@@ -28,3 +28,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  # Portada que puso el usuario en la raíz del proyecto (aura.jpg).
+  # Se usa en el icono, el splash y las cabeceras de la app.
+  assets:
+    - aura.jpg

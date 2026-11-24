@@ -18,7 +18,8 @@ class BackupService {
 
   final MediaStorage _storage;
 
-  static const formatVersion = 1;
+  static const formatVersion = 2; // v2 guarda el tipo de cada etiqueta
+  static const minSupportedFormat = 1; // las copias v1 también se importan
   static const manifestName = 'manifest.json';
   static const backupFolder = 'backups';
 
@@ -53,7 +54,10 @@ class BackupService {
             'date': item.date.millisecondsSinceEpoch,
             'size': item.size,
             'thumbnailPath': item.thumbnailPath,
-            'tags': item.tags,
+            'tags': [
+              for (final tag in item.tags)
+                TagEntry(tag, item.tagKinds[tag] ?? TagKind.normal).toJson(),
+            ],
           },
       ],
     };
@@ -119,10 +123,13 @@ class BackupService {
       if (decoded is! Map<String, dynamic>) {
         throw const BackupException('El manifest de la copia no es válido.');
       }
-      if (decoded['format'] != formatVersion) {
+      final version = decoded['format'] as int?;
+      if (version == null ||
+          version < minSupportedFormat ||
+          version > formatVersion) {
         throw BackupException(
-          'Formato de copia ${decoded['format']} no soportado '
-          '(se espera $formatVersion).',
+          'Formato de copia $version no soportado '
+          '(se aceptan $minSupportedFormat-$formatVersion).',
         );
       }
 
@@ -185,9 +192,10 @@ class BackupService {
           }
 
           final dateMs = raw['date'] as int?;
+          // v1 guardaba solo nombres (String); v2 guarda {name, kind}.
           final tags = (raw['tags'] as List<dynamic>? ?? <dynamic>[])
-              .map((tag) => tag.toString().trim().toLowerCase())
-              .where((tag) => tag.isNotEmpty)
+              .map(TagEntry.fromJson)
+              .where((tag) => tag.name.isNotEmpty)
               .toList(growable: false);
 
           await _storage.restoreMedia(

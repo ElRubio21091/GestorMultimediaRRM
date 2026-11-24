@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../services/auth_service.dart';
+import '../widgets/app_cover.dart';
 
 /// Pantalla que bloquea la app hasta introducir el PIN.
 class LockScreen extends StatefulWidget {
@@ -61,7 +62,7 @@ class _LockScreenState extends State<LockScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.lock_outline, size: 64),
+                  const AppCover.circle(size: 120),
                   const SizedBox(height: 16),
                   Text(
                     'Galería bloqueada',

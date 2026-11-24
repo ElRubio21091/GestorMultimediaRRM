@@ -19,10 +19,11 @@ App móvil privada estilo "booru" para guardar imágenes, vídeos y GIF en el pr
 
 ## Base de datos (paso 3)
 
-Archivo `gestor_multimedia.db` en `getDatabasesPath()`, versión 1.
+Archivo `gestor_multimedia.db` en `getDatabasesPath()`, versión 2.
 
 - `media(id TEXT PK, relative_path TEXT UNIQUE, type, date INTEGER, hash, size INTEGER, thumbnail_path TEXT)`
-- `tags(id INTEGER PK AUTOINCREMENT, name TEXT UNIQUE)`
+- `tags(id INTEGER PK AUTOINCREMENT, name TEXT UNIQUE, kind TEXT DEFAULT 'normal')`
+- La v2 añade `tags.kind` con `ALTER TABLE` para no perder las etiquetas ya creadas.
 - `media_tags(media_id TEXT, tag_id INTEGER, PK(media_id, tag_id), FK con ON DELETE CASCADE)`
 - `PRAGMA foreign_keys = ON` e índice `media(date DESC)`.
 - Al reimportar un duplicado se usa `UPDATE`, nunca `REPLACE`, para no borrar las etiquetas ya asociadas.
@@ -63,12 +64,28 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 
 ## Copias de seguridad (paso 8)
 
-- ZIP en `getApplicationDocumentsDirectory()/backups/`, con `manifest.json` (formato 1, fecha, archivos, tipos, etiquetas, miniaturas).
+- ZIP en `getApplicationDocumentsDirectory()/backups/`, con `manifest.json` (formato 2, fecha, archivos, tipos, etiquetas con su tipo y miniaturas; se aceptan copias v1).
 - `ZipFileEncoder` con `streamed: true`: cada archivo se escribe de uno en uno desde `InputFileStream`, sin cargar todo en memoria.
 - Contraseña opcional: `archive` deriva la clave y cifra las entradas con AES-256; el nombre lleva el sufijo `_cifrada`.
 - Importar: se valida el manifest, se comprueba el SHA-256 de cada archivo antes de aceptarlo y se **fusiona** con la BD actual (`upsertMedia` + etiquetas). Nada se borra.
 - Las rutas del manifest se validan (`media/<hash>.<ext>` y `media/thumbs/<hash>.<ext>`) para evitar path traversal.
 - `share_plus` permite sacar el ZIP del móvil; `file_picker` permite elegir el ZIP a importar.
+
+## Modificaciones posteriores a los 8 pasos
+
+### Portada
+
+- `aura.jpg` (en la raíz del proyecto) es la imagen de portada. Se registra como asset en `pubspec.yaml` y se usa desde `lib/widgets/app_cover.dart`.
+- Aparece en: icono del launcher (todos los tamaños, cuadrado y redondo), splash de Android (`launch_background.xml`), cabecera de la galería y círculo de la pantalla de bloqueo.
+- Para cambiarla en el futuro: sustituir `aura.jpg` y regenerar los PNG de `android/app/src/main/res/mipmap-*`.
+
+### Etiquetas por franquicia y personaje
+
+- `tags.kind` distingue `normal`, `franchise` y `character`. Ninguna etiqueta es obligatoria: una foto del perro de la abuela puede tener solo etiquetas normales.
+- En la ficha de cada imagen se elige el tipo con el que se crean las etiquetas nuevas; tocar una etiqueta existente cambia su tipo (afecta a todas las imágenes que la usan).
+- Los chips muestran el tipo y un color: morado = franquicia, verde = personaje, gris = normal.
+- En Filtros hay un selector de franquicia y **Elegir personaje al azar**: consulta los personajes que comparten imagen con esa franquicia, elige uno con `Random` y deja la galería filtrada por franquicia + personaje.
+- La copia de seguridad usa formato 2 y guarda `{name, kind}` por etiqueta; sigue aceptando copias antiguas de formato 1 (solo nombres → normales).
 
 ## Seguridad del móvil de pruebas
 

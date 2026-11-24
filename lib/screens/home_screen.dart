@@ -1,8 +1,11 @@
+import 'dart:math';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../models/media_item.dart';
 import '../services/media_storage.dart';
+import '../widgets/app_cover.dart';
 import 'picker_screen.dart';
 import 'viewer_screen.dart';
 
@@ -31,6 +34,9 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   List<MediaItem> _allItems = [];
   List<String> _allTags = [];
+  Map<String, TagKind> _tagKinds = <String, TagKind>{};
+  String? _selectedFranchise;
+  TagKind _newTagKind = TagKind.normal;
   bool _loading = true;
 
   // Filtros activos.
@@ -64,19 +70,78 @@ class _HomeScreenState extends State<HomeScreen> {
       excludeTags: _excludeTags,
     );
     final tags = await widget.storage.loadAllTags();
+    final kinds = await widget.storage.loadTagKinds();
     if (!mounted) return;
     setState(() {
       _allItems = items;
       _allTags = tags;
+      _tagKinds = kinds;
       _loading = false;
     });
   }
 
-  /// Actualiza solo la lista de etiquetas existentes (para sugerencias nuevas).
+  /// Actualiza solo etiquetas y sus tipos (para sugerencias nuevas).
   Future<void> _reloadTags() async {
     final tags = await widget.storage.loadAllTags();
+    final kinds = await widget.storage.loadTagKinds();
     if (!mounted) return;
-    setState(() => _allTags = tags);
+    setState(() {
+      _allTags = tags;
+      _tagKinds = kinds;
+    });
+  }
+
+  List<String> get _franchises =>
+      _tagKinds.entries
+          .where((entry) => entry.value == TagKind.franchise)
+          .map((entry) => entry.key)
+          .toList()
+        ..sort();
+
+  Color _tagColor(String tag) => switch (_tagKinds[tag] ?? TagKind.normal) {
+    TagKind.franchise => Colors.deepPurple,
+    TagKind.character => Colors.teal,
+    TagKind.normal => Colors.blueGrey,
+  };
+
+  IconData _kindIcon(TagKind kind) => switch (kind) {
+    TagKind.franchise => Icons.category_outlined,
+    TagKind.character => Icons.person_outline,
+    TagKind.normal => Icons.label_outline,
+  };
+
+  /// Cambia el tipo de una etiqueta ya creada (global: afecta a todas las
+  /// imágenes que la usen).
+  Future<void> _changeTagKind(
+    String tag,
+    void Function(void Function()) setSheet,
+  ) async {
+    final current = _tagKinds[tag] ?? TagKind.normal;
+    final chosen = await showDialog<TagKind>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text('Tipo de «$tag»'),
+        children: [
+          for (final kind in TagKind.values)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(kind),
+              child: Row(
+                children: [
+                  Icon(_kindIcon(kind)),
+                  const SizedBox(width: 12),
+                  Text(kind.label),
+                  if (kind == current) const Icon(Icons.check),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+    if (chosen == null || chosen == current || !mounted) return;
+    await widget.storage.setTagKind(tag, chosen);
+    await _reloadTags();
+    await _reload();
+    setSheet(() {});
   }
 
   DateTime? _sinceFor(DateFilter filter) {
@@ -203,7 +268,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Mi galería'),
+        title: const Text('Gestor multimedia'),
         actions: [
           IconButton(
             icon: Badge(
@@ -227,6 +292,11 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       body: Column(
         children: [
+          AppCover.banner(
+            subtitle:
+                '${_allItems.length} archivos visibles · '
+                'etiquetas por franquicia, personaje y tipo normal',
+          ),
           _buildFilterBar(),
           Expanded(
             child: _loading
@@ -369,6 +439,34 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---------- Filtros ----------
 
+  /// Elige un personaje al azar entre los que comparten imagen con la
+  /// franquicia seleccionada, y deja la galería filtrada por ambos.
+  Future<void> _pickRandomCharacter(
+    void Function(void Function()) setSheet,
+  ) async {
+    final franchise = _selectedFranchise;
+    if (franchise == null) {
+      _showMessage('Elige una franquicia primero.');
+      return;
+    }
+    final characters = await widget.storage.charactersForFranchise(franchise);
+    if (characters.isEmpty) {
+      _showMessage('No hay personajes etiquetados en «$franchise».');
+      return;
+    }
+    final character = characters[Random().nextInt(characters.length)];
+    setSheet(() {
+      _includeTags
+        ..clear()
+        ..add(franchise)
+        ..add(character);
+    });
+    await _reload();
+    if (!mounted) return;
+    Navigator.of(context).pop();
+    _showMessage('Personaje al azar: $character · $franchise');
+  }
+
   Future<void> _openFilters() async {
     await showModalBottomSheet<void>(
       context: context,
@@ -420,6 +518,68 @@ class _HomeScreenState extends State<HomeScreen> {
                     },
                   ),
                   const SizedBox(height: 12),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(
+                                Icons.casino_outlined,
+                                color: Theme.of(sheetContext)
+                                    .colorScheme
+                                    .primary,
+                              ),
+                              const SizedBox(width: 8),
+                              const Text('Franquicia → personaje al azar'),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<String>(
+                            initialValue: _selectedFranchise,
+                            decoration: const InputDecoration(
+                              labelText: 'Franquicia',
+                              border: OutlineInputBorder(),
+                              isDense: true,
+                            ),
+                            isExpanded: true,
+                            items: [
+                              for (final franchise in _franchises)
+                                DropdownMenuItem(
+                                  value: franchise,
+                                  child: Text(franchise),
+                                ),
+                            ],
+                            onChanged: (value) =>
+                                setSheetState(() => _selectedFranchise = value),
+                          ),
+                          if (_franchises.isEmpty)
+                            const Padding(
+                              padding: EdgeInsets.only(top: 8),
+                              child: Text(
+                                'Marca alguna etiqueta como «Franquicia» '
+                                'al editar una imagen.',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey,
+                                ),
+                              ),
+                            ),
+                          const SizedBox(height: 8),
+                          FilledButton.icon(
+                            onPressed: _franchises.isEmpty
+                                ? null
+                                : () => _pickRandomCharacter(setSheetState),
+                            icon: const Icon(Icons.shuffle),
+                            label: const Text('Elegir personaje al azar'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
                   DropdownButtonFormField<DateFilter>(
                     initialValue: _dateFilter,
                     decoration: const InputDecoration(
@@ -450,6 +610,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             _includeTags.clear();
                             _excludeTags.clear();
                             _dateFilter = DateFilter.all;
+                            _selectedFranchise = null;
                           });
                           await _reload();
                         },
@@ -487,7 +648,11 @@ class _HomeScreenState extends State<HomeScreen> {
           runSpacing: 2,
           children: [
             for (final tag in selected)
-              Chip(label: Text(tag), onDeleted: () => onRemove(tag)),
+              Chip(
+                label: Text(tag),
+                backgroundColor: _tagColor(tag).withValues(alpha: 0.35),
+                onDeleted: () => onRemove(tag),
+              ),
             if (selected.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
@@ -509,6 +674,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _openMediaDetails(MediaItem item) async {
     final tags = item.tags.toList();
+    _newTagKind = TagKind.normal;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -564,25 +730,50 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                   const SizedBox(height: 12),
                   Text(
-                    'Etiquetas',
+                    'Etiquetas (toca una para cambiar su tipo)',
                     style: Theme.of(sheetContext).textTheme.labelLarge,
                   ),
                   const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
                     children: [
+                      for (final kind in TagKind.values)
+                        ChoiceChip(
+                          label: Text(kind.label),
+                          avatar: Icon(_kindIcon(kind), size: 16),
+                          selected: _newTagKind == kind,
+                          onSelected: (_) =>
+                              setSheetState(() => _newTagKind = kind),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: [
                       for (final tag in tags)
-                        Chip(
-                          label: Text(tag),
-                          onDeleted: () async {
-                            await widget.storage.removeTagFromMedia(
-                              item.id,
-                              tag,
-                            );
-                            tags.remove(tag);
-                            setSheetState(() {});
-                            await _reload();
-                          },
+                        GestureDetector(
+                          onTap: () => _changeTagKind(tag, setSheetState),
+                          child: Chip(
+                            label: Text(
+                              '${(_tagKinds[tag] ?? TagKind.normal).label}: $tag',
+                            ),
+                            avatar: Icon(
+                              _kindIcon(_tagKinds[tag] ?? TagKind.normal),
+                              size: 16,
+                            ),
+                            backgroundColor: _tagColor(tag)
+                                .withValues(alpha: 0.35),
+                            onDeleted: () async {
+                              await widget.storage.removeTagFromMedia(
+                                item.id,
+                                tag,
+                              );
+                              tags.remove(tag);
+                              setSheetState(() {});
+                              await _reload();
+                            },
+                          ),
                         ),
                       if (tags.isEmpty)
                         const Padding(
@@ -600,7 +791,8 @@ class _HomeScreenState extends State<HomeScreen> {
                         .where((t) => !tags.contains(t))
                         .toList(),
                     onPick: (tag) async {
-                      await widget.storage.addTagToMedia(item.id, tag);
+                      final kind = _newTagKind;
+                      await widget.storage.addTagToMedia(item.id, tag, kind);
                       tags.add(tag);
                       await _reloadTags();
                       setSheetState(() {});

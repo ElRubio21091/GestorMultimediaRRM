@@ -7,7 +7,7 @@ import '../models/media_item.dart';
 ///
 /// Tablas:
 ///  - media: un archivo importado (id = hash SHA-256 del contenido).
-///  - tags: etiquetas creadas por el usuario.
+///  - tags: etiquetas creadas por el usuario, con tipo (normal/franquicia/personaje).
 ///  - media_tags: relación N:M entre media y tags.
 class MediaDatabase {
   MediaDatabase._(this._db);
@@ -15,7 +15,8 @@ class MediaDatabase {
   final Database _db;
 
   static const dbName = 'gestor_multimedia.db';
-  static const dbVersion = 1;
+  // v2 añade tags.kind para distinguir franquicias y personajes.
+  static const dbVersion = 2;
 
   static Future<MediaDatabase> open() async {
     final dbPath = p.join(await getDatabasesPath(), dbName);
@@ -28,7 +29,11 @@ class MediaDatabase {
       },
       onCreate: _onCreate,
       onUpgrade: (db, oldVersion, newVersion) async {
-        // Aquí irán las migraciones cuando subamos dbVersion.
+        if (oldVersion < 2) {
+          await db.execute(
+            "ALTER TABLE tags ADD COLUMN kind TEXT NOT NULL DEFAULT 'normal'",
+          );
+        }
       },
     );
     return MediaDatabase._(db);
@@ -51,7 +56,8 @@ class MediaDatabase {
     await db.execute('''
       CREATE TABLE tags (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL UNIQUE
+        name TEXT NOT NULL UNIQUE,
+        kind TEXT NOT NULL DEFAULT 'normal'
       )
     ''');
 
@@ -110,36 +116,59 @@ class MediaDatabase {
     );
 
     final tagsByMedia = await _loadTagsByMedia();
+    final kindsByTag = await _loadTagKinds();
 
     return rows
         .map(
           (row) => _toMediaItem(
             row,
             tagsByMedia[row['id'] as String] ?? const <String>[],
+            kindsByTag,
           ),
         )
         .toList(growable: false);
   }
 
-  /// Todas las etiquetas existentes, para los desplegables de autocompletado.
-  Future<List<String>> loadAllTags() async {
+  /// Etiquetas existentes, opcionalmente de un tipo concreto.
+  Future<List<String>> loadAllTags({TagKind? kind}) async {
     final rows = await _db.query(
       'tags',
       columns: ['name'],
+      where: kind == null ? null : 'kind = ?',
+      whereArgs: kind == null ? null : [kind.name],
       orderBy: 'name COLLATE NOCASE',
     );
     return rows.map((row) => row['name'] as String).toList(growable: false);
   }
 
+  /// Mapa nombre -> tipo, para colorear los chips y saber qué es cada uno.
+  Future<Map<String, TagKind>> loadTagKinds() => _loadTagKinds();
+
   /// Añade una etiqueta (la crea si no existe) y la asocia al archivo.
-  Future<void> addTagToMedia(String mediaId, String rawTag) async {
+  ///
+  /// Si la etiqueta ya existía como normal y ahora se marca como franquicia
+  /// o personaje, se promueve. Nunca se degrada una etiqueta ya clasificada.
+  Future<void> addTagToMedia(
+    String mediaId,
+    String rawTag, [
+    TagKind kind = TagKind.normal,
+  ]) async {
     final name = _normalizeTag(rawTag);
     if (name.isEmpty) return;
 
     await _db.transaction((txn) async {
       await txn.insert('tags', {
         'name': name,
+        'kind': kind.name,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      if (kind != TagKind.normal) {
+        await txn.update(
+          'tags',
+          {'kind': kind.name},
+          where: "name = ? AND kind = 'normal'",
+          whereArgs: [name],
+        );
+      }
       final rows = await txn.query(
         'tags',
         columns: ['id'],
@@ -153,6 +182,39 @@ class MediaDatabase {
         'tag_id': rows.first['id'] as int,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
     });
+  }
+
+  /// Cambia el tipo de una etiqueta existente (normal/franquicia/personaje).
+  Future<void> setTagKind(String rawTag, TagKind kind) async {
+    await _db.update(
+      'tags',
+      {'kind': kind.name},
+      where: 'name = ?',
+      whereArgs: [_normalizeTag(rawTag)],
+    );
+  }
+
+  /// Personajes que aparecen en imágenes que también tienen esa franquicia.
+  /// Permite elegir uno al azar sin obligar a que todas las imágenes tengan
+  /// franquicia o personaje.
+  Future<List<String>> charactersForFranchise(String rawFranchise) async {
+    final franchise = _normalizeTag(rawFranchise);
+    if (franchise.isEmpty) return const <String>[];
+    final rows = await _db.rawQuery(
+      '''
+      SELECT DISTINCT character_tag.name AS name
+      FROM tags AS franchise_tag
+      JOIN media_tags AS mf ON mf.tag_id = franchise_tag.id
+      JOIN media_tags AS mc ON mc.media_id = mf.media_id
+      JOIN tags AS character_tag ON character_tag.id = mc.tag_id
+      WHERE franchise_tag.name = ?
+        AND franchise_tag.kind = 'franchise'
+        AND character_tag.kind = 'character'
+      ORDER BY character_tag.name COLLATE NOCASE
+    ''',
+      [franchise],
+    );
+    return rows.map((row) => row['name'] as String).toList(growable: false);
   }
 
   /// Quita la asociación, pero conserva la etiqueta en la tabla tags.
@@ -230,7 +292,25 @@ class MediaDatabase {
     return result;
   }
 
-  MediaItem _toMediaItem(Map<String, Object?> row, List<String> tags) {
+  Future<Map<String, TagKind>> _loadTagKinds() async {
+    final rows = await _db.query('tags', columns: ['name', 'kind']);
+    final result = <String, TagKind>{};
+    for (final row in rows) {
+      final name = row['name'] as String;
+      var kind = TagKind.normal;
+      for (final value in TagKind.values) {
+        if (value.name == row['kind']) kind = value;
+      }
+      result[name] = kind;
+    }
+    return result;
+  }
+
+  MediaItem _toMediaItem(
+    Map<String, Object?> row,
+    List<String> tagsForRow,
+    Map<String, TagKind> kindsByTag,
+  ) {
     return MediaItem(
       id: row['id'] as String,
       relativePath: row['relative_path'] as String,
@@ -238,7 +318,10 @@ class MediaDatabase {
       date: DateTime.fromMillisecondsSinceEpoch(row['date'] as int),
       hash: row['hash'] as String,
       size: row['size'] as int,
-      tags: tags,
+      tags: tagsForRow,
+      tagKinds: {
+        for (final tag in tagsForRow) tag: kindsByTag[tag] ?? TagKind.normal,
+      },
       thumbnailPath: row['thumbnail_path'] as String?,
     );
   }
