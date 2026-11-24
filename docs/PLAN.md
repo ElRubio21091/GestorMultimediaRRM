@@ -42,7 +42,7 @@ Archivo `gestor_multimedia.db` en `getDatabasesPath()`, versión 1.
 - [x] 4. Etiquetas y filtros (autocompletado, incluir/excluir, fecha)
 - [x] 5. Visor a pantalla completa (imagen, GIF, vídeo; deslizar, zoom y controles de vídeo)
 - [x] 6. Miniaturas propias en `media/thumbs/` (primer fotograma en imágenes/GIF y vídeo, 320 px)
-- [ ] 7. Bloqueo con PIN o huella
+- [x] 7. Bloqueo con PIN (hasheado en KeyStore, bloqueo al pasar a fondo). Sin huella: decisión del usuario.
 - [ ] 8. Exportar/importar copia de seguridad (ZIP por streaming, cifrado opcional)
 
 ## Nota sobre Gradle
@@ -50,6 +50,14 @@ Archivo `gestor_multimedia.db` en `getDatabasesPath()`, versión 1.
 `android/gradle.properties` tiene `android.builtInKotlin=true`. Flutter 3.50 sigue mostrando un aviso sobre `photo_manager` porque el plugin contiene un bloque legacy `apply plugin: 'kotlin-android'` dentro de un `if`; es un falso positivo del escáner de texto. La rama moderna se usa igualmente.
 
 Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `android/build.gradle` usa `jcenter()` y AGP 4.1.0, que Gradle 9 ya no acepta. En su lugar hay un canal nativo propio (`VideoThumbChannel.kt`) que usa `MediaMetadataRetriever` del sistema, sin dependencias Gradle añadidas. Las miniaturas se guardan en `media/thumbs/` y se reutilizan si ya existen.
+
+## Bloqueo (paso 7)
+
+- El PIN se guarda como SHA-256 con sal aleatoria en `flutter_secure_storage` (KeyStore de Android), nunca en texto plano.
+- Longitud del PIN: 4 a 6 dígitos. Si se olvida, no hay recuperación; la copia de seguridad del paso 8 será la única vía.
+- **Solo PIN**: se descartó `local_auth`/huella por decisión del usuario. El paquete no está en `pubspec.yaml`.
+- `AppGate` bloquea al iniciar si hay PIN y al pasar la app a segundo plano; al bloquear cierra visores y diálogos con `popUntil` para no dejar contenido visible al volver.
+- Ajustes accesibles desde el icono de engranaje de la galería: activar, cambiar o quitar PIN y "Bloquear ahora" para probar.
 
 ## Seguridad del móvil de pruebas
 

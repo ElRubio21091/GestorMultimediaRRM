@@ -15,9 +15,14 @@ const _dateFilterLabels = <DateFilter, String>{
 };
 
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key, required this.storage});
+  const HomeScreen({
+    super.key,
+    required this.storage,
+    required this.onOpenSettings,
+  });
 
   final MediaStorage storage;
+  final VoidCallback onOpenSettings;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
@@ -208,6 +213,11 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
             onPressed: _openFilters,
             tooltip: 'Filtros',
+          ),
+          IconButton(
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: widget.onOpenSettings,
+            tooltip: 'Seguridad',
           ),
         ],
       ),

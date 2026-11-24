@@ -1,6 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'screens/home_screen.dart';
+import 'app_gate.dart';
 import 'services/media_storage.dart';
 
 Future<void> main() async {
@@ -30,7 +30,7 @@ class GestorMultimediaApp extends StatelessWidget {
         ),
         useMaterial3: true,
       ),
-      home: HomeScreen(storage: storage),
+      home: AppGate(storage: storage),
     );
   }
 }
