@@ -159,23 +159,23 @@ class _HomeScreenState extends State<HomeScreen> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : items.isEmpty
-                    ? const Center(
-                        child: Text(
-                          'Todavía no hay nada.\nPulsa + para importar.',
-                          textAlign: TextAlign.center,
-                        ),
-                      )
-                    : GridView.builder(
-                        padding: const EdgeInsets.all(4),
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
+                ? const Center(
+                    child: Text(
+                      'Todavía no hay nada.\nPulsa + para importar.',
+                      textAlign: TextAlign.center,
+                    ),
+                  )
+                : GridView.builder(
+                    padding: const EdgeInsets.all(4),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
                           crossAxisCount: 3,
                           mainAxisSpacing: 4,
                           crossAxisSpacing: 4,
                         ),
-                        itemCount: items.length,
-                        itemBuilder: (context, index) => _buildTile(items[index]),
-                      ),
+                    itemCount: items.length,
+                    itemBuilder: (context, index) => _buildTile(items[index]),
+                  ),
           ),
         ],
       ),

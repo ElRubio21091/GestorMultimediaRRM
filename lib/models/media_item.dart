@@ -4,11 +4,13 @@ enum MediaType { image, video, gif }
 /// Un elemento de la galería.
 /// Guarda siempre la ruta RELATIVA (media/abc123.jpg), nunca la absoluta.
 class MediaItem {
-  final String id; // de momento, el nombre del archivo
+  final String id; // hash SHA-256 del contenido
   final String relativePath;
   final MediaType type;
   final DateTime date;
   final List<String> tags; // vacío hasta el paso 4
+  final String hash;
+  final int size; // bytes
 
   const MediaItem({
     required this.id,
@@ -16,14 +18,24 @@ class MediaItem {
     required this.type,
     required this.date,
     this.tags = const [],
-  });
+    String? hash,
+    this.size = 0,
+  }) : hash = hash ?? id;
 }
 
 /// Deduce el tipo a partir de la extensión del archivo.
 MediaType mediaTypeFromPath(String path) {
   final lower = path.toLowerCase();
   if (lower.endsWith('.gif')) return MediaType.gif;
-  const videoExtensions = ['.mp4', '.mov', '.mkv', '.webm', '.3gp', '.avi', '.m4v'];
+  const videoExtensions = [
+    '.mp4',
+    '.mov',
+    '.mkv',
+    '.webm',
+    '.3gp',
+    '.avi',
+    '.m4v',
+  ];
   if (videoExtensions.any(lower.endsWith)) return MediaType.video;
   return MediaType.image;
 }

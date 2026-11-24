@@ -7,7 +7,7 @@ Future<void> main() async {
   // Necesario para usar plugins antes de runApp.
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Abre (o crea) la carpeta privada antes de mostrar nada.
+  // Abre (o crea) la carpeta privada y la base de datos antes de mostrar nada.
   final storage = await MediaStorage.open();
 
   runApp(GestorMultimediaApp(storage: storage));

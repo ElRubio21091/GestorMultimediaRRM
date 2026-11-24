@@ -15,7 +15,8 @@ class _PickerScreenState extends State<PickerScreen> {
 
   final _scroll = ScrollController();
   final List<AssetEntity> _assets = [];
-  final Map<String, AssetEntity> _selected = {}; // id -> asset (mantiene el orden)
+  final Map<String, AssetEntity> _selected =
+      {}; // id -> asset (mantiene el orden)
 
   AssetPathEntity? _album;
   int _page = 0;
@@ -52,13 +53,11 @@ class _PickerScreenState extends State<PickerScreen> {
     }
 
     // Un único álbum con TODO (imágenes y videos).
-        final albums = await PhotoManager.getAssetPathList(
+    final albums = await PhotoManager.getAssetPathList(
       onlyAll: true,
       type: RequestType.common,
       filterOption: FilterOptionGroup(
-        orders: [
-          OrderOption(type: OrderOptionType.createDate, asc: false),
-        ],
+        orders: [OrderOption(type: OrderOptionType.createDate, asc: false)],
       ),
     );
     if (!mounted) return;
@@ -102,7 +101,9 @@ class _PickerScreenState extends State<PickerScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          _selected.isEmpty ? 'Elegir archivos' : '${_selected.length} seleccionados',
+          _selected.isEmpty
+              ? 'Elegir archivos'
+              : '${_selected.length} seleccionados',
         ),
         actions: [
           TextButton(
@@ -189,7 +190,9 @@ class _AssetTile extends StatefulWidget {
 
 class _AssetTileState extends State<_AssetTile> {
   // Se pide una sola vez (si estuviera en build, se repetiría en cada redibujado).
-  late final _thumb = widget.asset.thumbnailDataWithSize(const ThumbnailSize(250, 250));
+  late final _thumb = widget.asset.thumbnailDataWithSize(
+    const ThumbnailSize(250, 250),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -203,7 +206,11 @@ class _AssetTileState extends State<_AssetTile> {
             builder: (context, snapshot) {
               final data = snapshot.data;
               if (data == null) return Container(color: Colors.grey.shade800);
-              return Image.memory(data, fit: BoxFit.cover, gaplessPlayback: true);
+              return Image.memory(
+                data,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+              );
             },
           ),
           if (widget.asset.type == AssetType.video)

@@ -1,4 +1,5 @@
 import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 
 import 'package:crypto/crypto.dart';
@@ -7,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../models/media_item.dart';
+import 'database.dart';
 
 /// Resultado de importar un archivo.
 class ImportResult {
@@ -24,44 +26,79 @@ class ImportResult {
       ImportResult._(assetId, false, false, error);
 }
 
-/// Gestiona la carpeta privada de la app.
-/// Todo vive en <documentos de la app>/media/, invisible para la galería.
+/// Gestiona la carpeta privada de la app y su base de datos.
+/// Todo vive en `<documentos de la app>/media/`, invisible para la galería.
 class MediaStorage {
-  MediaStorage._(this._docsDir);
+  MediaStorage._(this._docsDir, this._db);
 
   final Directory _docsDir;
+  final MediaDatabase _db;
   static const mediaFolder = 'media';
 
   static Future<MediaStorage> open() async {
     final docs = await getApplicationDocumentsDirectory();
     await Directory(p.join(docs.path, mediaFolder)).create(recursive: true);
-    return MediaStorage._(docs);
+
+    final db = await MediaDatabase.open();
+    final storage = MediaStorage._(docs, db);
+
+    // La primera vez que se abre esta versión, los archivos ya importados
+    // se registran en la BD para no perderlos al pasar del escaneo a SQLite.
+    await storage.syncFilesystem();
+    return storage;
   }
 
-  /// Convierte una ruta relativa guardada en el archivo real.
-  File resolve(String relativePath) => File(p.join(_docsDir.path, relativePath));
+  /// Convierte una ruta relativa guardada en la BD en el archivo real.
+  File resolve(String relativePath) =>
+      File(p.join(_docsDir.path, relativePath));
 
-  /// Lee la carpeta y devuelve los elementos, el más reciente primero.
-  /// (En el paso 3 esto lo sustituirá la base de datos.)
-  Future<List<MediaItem>> loadAll() async {
+  /// Registra en la BD los archivos que ya estaban en la carpeta privada.
+  /// Devuelve cuántos se han registrado (o actualizado).
+  Future<int> syncFilesystem() async {
     final dir = Directory(p.join(_docsDir.path, mediaFolder));
-    final items = <MediaItem>[];
+    var registered = 0;
 
     await for (final entity in dir.list()) {
       if (entity is! File) continue;
-      final name = p.basename(entity.path);
+      var name = p.basename(entity.path);
       if (name.endsWith('.part')) continue; // copia a medias
-      items.add(MediaItem(
-        id: name,
+
+      final hash = await _hashFile(entity);
+      final extension = p.extension(name);
+      var file = entity;
+
+      // Por cómo importamos, el nombre ya debería ser <hash><ext>. Si no lo
+      // es (versiones anteriores o copias manipuladas), lo corregimos.
+      final expectedName = '$hash$extension';
+      if (name != expectedName) {
+        final expected = File(p.join(dir.path, expectedName));
+        if (await expected.exists()) {
+          await entity.delete(); // mismo contenido, nos quedamos con el bueno
+          continue;
+        }
+        await entity.rename(expected.path);
+        file = expected;
+        name = expectedName;
+      }
+
+      await _db.upsertMedia(
+        hash: hash,
         relativePath: '$mediaFolder/$name',
         type: mediaTypeFromPath(name),
-        date: await entity.lastModified(),
-      ));
+        date: await file.lastModified(),
+        size: await file.length(),
+      );
+      registered++;
     }
 
-    items.sort((a, b) => b.date.compareTo(a.date));
-    return items;
+    debugPrint('Base de datos: $registered archivos registrados');
+    return registered;
   }
+
+  /// Los elementos se leen de la BD, ordenados por fecha (más reciente primero).
+  Future<List<MediaItem>> loadAll() => _db.loadAll();
+
+  Future<void> close() => _db.close();
 
   /// Copia un archivo de la galería a la carpeta privada y VERIFICA la copia.
   /// El nombre final es el hash del contenido, así los duplicados se detectan solos.
@@ -88,19 +125,33 @@ class MediaStorage {
 
       // Conservamos la fecha original (también en duplicados, así se corrige).
       await dest.setLastModified(asset.createDateTime);
-      debugPrint('Fecha original ${asset.createDateTime} -> guardada ${await dest.lastModified()}');
 
       // Verificación: el contenido guardado debe ser idéntico al original.
       final destHash = await _hashFile(dest);
       if (destHash != sourceHash) {
         await dest.delete();
-        return ImportResult.failure(asset.id, 'La copia no coincide con el original');
+        return ImportResult.failure(
+          asset.id,
+          'La copia no coincide con el original',
+        );
       }
+
+      // La BD es la fuente de verdad a partir de ahora. Si ya existía, solo
+      // actualizamos fecha/tamaño; las etiquetas se conservan.
+      await _db.upsertMedia(
+        hash: sourceHash,
+        relativePath: relativePath,
+        type: mediaTypeFromPath(relativePath),
+        date: asset.createDateTime,
+        size: await dest.length(),
+      );
 
       return ImportResult.ok(asset.id, duplicate: alreadyThere);
     } catch (e) {
       try {
-        if (partFile != null && await partFile.exists()) await partFile.delete();
+        if (partFile != null && await partFile.exists()) {
+          await partFile.delete();
+        }
       } catch (_) {}
       return ImportResult.failure(asset.id, '$e');
     }
