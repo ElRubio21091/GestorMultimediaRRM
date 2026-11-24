@@ -4,6 +4,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../models/media_item.dart';
 import '../services/media_storage.dart';
 import 'picker_screen.dart';
+import 'viewer_screen.dart';
 
 const _dateFilterLabels = <DateFilter, String>{
   DateFilter.all: 'Cualquier fecha',
@@ -282,7 +283,17 @@ class _HomeScreenState extends State<HomeScreen> {
     final file = widget.storage.resolve(item.relativePath);
 
     return GestureDetector(
-      onTap: () => _openMediaDetails(item),
+      onTap: () {
+        Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => ViewerScreen(
+              storage: widget.storage,
+              items: _allItems,
+              initialIndex: _allItems.indexOf(item),
+            ),
+          ),
+        );
+      },
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -320,12 +331,23 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
-          if (item.tags.isNotEmpty)
-            const Positioned(
-              left: 4,
-              top: 4,
-              child: Icon(Icons.label, color: Colors.white, size: 16),
+          // Botón pequeño para editar etiquetas sin abrir el visor.
+          Positioned(
+            top: 4,
+            right: 4,
+            child: Material(
+              color: item.tags.isNotEmpty ? Colors.black87 : Colors.black38,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: () => _openMediaDetails(item),
+                child: const Padding(
+                  padding: EdgeInsets.all(4),
+                  child: Icon(Icons.label, color: Colors.white, size: 16),
+                ),
+              ),
             ),
+          ),
         ],
       ),
     );

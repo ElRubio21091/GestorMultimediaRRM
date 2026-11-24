@@ -32,7 +32,7 @@ Archivo `gestor_multimedia.db` en `getDatabasesPath()`, versión 1.
 - **Etiquetas excluir:** la imagen no debe tener NINGUNA (`NOT EXISTS` por cada una).
 - **Fecha:** cualquier fecha / hoy / últimos 7 días / últimos 30 días / este año.
 - Autocompletado: al escribir se muestran etiquetas existentes que coinciden; en la ficha del archivo aparece "Crear «texto»" y en los filtros "Filtrar «texto»".
-- Tocar una miniatura abre su ficha para añadir o quitar etiquetas.
+- Tocar una miniatura abre el visor a pantalla completa; el botón de etiqueta de la esquina abre la ficha para añadir o quitar etiquetas.
 
 ## Pasos
 
@@ -40,7 +40,7 @@ Archivo `gestor_multimedia.db` en `getDatabasesPath()`, versión 1.
 - [x] 2. Importar archivos desde la galería (copia verificada + opción de borrar originales)
 - [x] 3. Base de datos SQLite + registro inicial de los archivos ya importados
 - [x] 4. Etiquetas y filtros (autocompletado, incluir/excluir, fecha)
-- [ ] 5. Visor a pantalla completa (imagen, GIF, vídeo)
+- [x] 5. Visor a pantalla completa (imagen, GIF, vídeo; deslizar, zoom y controles de vídeo)
 - [ ] 6. Miniaturas propias (incluidas las de vídeo)
 - [ ] 7. Bloqueo con PIN o huella
 - [ ] 8. Exportar/importar copia de seguridad (ZIP por streaming, cifrado opcional)
