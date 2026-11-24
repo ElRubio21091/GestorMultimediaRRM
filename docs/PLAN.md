@@ -86,6 +86,7 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - Los chips muestran el tipo y un color: morado = franquicia, verde = personaje, gris = normal.
 - En Filtros hay un selector de franquicia y **Elegir personaje al azar**: consulta los personajes que comparten imagen con esa franquicia, elige uno con `Random` y deja la galería filtrada por franquicia + personaje.
 - La copia de seguridad usa formato 2 y guarda `{name, kind}` por etiqueta; sigue aceptando copias antiguas de formato 1 (solo nombres → normales).
+- Los paneles de Filtros y de ficha usan `_scrollableSheet()`: `SafeArea` + `SingleChildScrollView` con padding para el teclado y la barra de navegación de Android. Hay un check arriba para cerrarlos sin llegar al botón inferior.
 
 ## Seguridad del móvil de pruebas
 

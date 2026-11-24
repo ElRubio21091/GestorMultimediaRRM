@@ -70,6 +70,7 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - **Etiquetas tipadas**: en la ficha se elige el tipo de las nuevas (`ChoiceChip`); tocar una etiqueta existente abre un `SimpleDialog` para cambiar su tipo. Colores: morado franquicia, verde personaje, gris normal.
 - **Personaje aleatorio**: Filtros → selector de franquicia → *Elegir personaje al azar* (`Random` sobre `charactersForFranchise`) → aplica `includeTags = {franquicia, personaje}` y cierra el sheet.
 - La BD pasa a **v2** (`ALTER TABLE tags ADD COLUMN kind ...`); las etiquetas antiguas quedan como `normal`.
+- Arreglo de UI: `_scrollableSheet()` envuelve los dos paneles en `SafeArea(top: false)` + `SingleChildScrollView`, con padding de teclado (`viewInsets`) y de barra de navegación. Así no sale *bottom overflowed by 88 px* al crear tags y los 3 botones de Android no tapan *Listo*. Además hay un **check** arriba en Filtros y en la ficha para cerrar sin depender del botón inferior.
 - El backup pasa a **formato 2** (`{name, kind}`), aceptando también copias v1.
 
 ## Paso 8: copia de seguridad (probado por el usuario)

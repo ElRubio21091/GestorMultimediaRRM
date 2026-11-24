@@ -260,6 +260,24 @@ class _HomeScreenState extends State<HomeScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
+  /// Cuerpo de los paneles inferiores: se puede desplazar cuando aparece el
+  /// teclado (evita el "bottom overflowed") y deja hueco para la barra de
+  /// navegación de Android (los 3 botones), para que "Listo" nunca quede tapado.
+  Widget _scrollableSheet(BuildContext context, Widget child) {
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.only(
+          left: 16,
+          right: 16,
+          top: 16,
+          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        ),
+        child: child,
+      ),
+    );
+  }
+
   // ---------- Interfaz ----------
 
   @override
@@ -474,20 +492,25 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                top: 16,
-                bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
-              ),
-              child: Column(
+            return _scrollableSheet(
+              sheetContext,
+              Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'Filtros',
-                    style: Theme.of(sheetContext).textTheme.titleLarge,
+                  Row(
+                    children: [
+                      Text(
+                        'Filtros',
+                        style: Theme.of(sheetContext).textTheme.titleLarge,
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        icon: const Icon(Icons.check),
+                        tooltip: 'Listo',
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 12),
                   _buildTagSection(
@@ -682,14 +705,9 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 16,
-                right: 16,
-                top: 16,
-                bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
-              ),
-              child: Column(
+            return _scrollableSheet(
+              sheetContext,
+              Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
@@ -729,9 +747,20 @@ class _HomeScreenState extends State<HomeScreen> {
                     style: Theme.of(sheetContext).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
-                  Text(
-                    'Etiquetas (toca una para cambiar su tipo)',
-                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Etiquetas (toca una para cambiar su tipo)',
+                          style: Theme.of(sheetContext).textTheme.labelLarge,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.check),
+                        tooltip: 'Listo',
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Wrap(
