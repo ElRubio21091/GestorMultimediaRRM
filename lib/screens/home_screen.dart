@@ -5,6 +5,14 @@ import '../models/media_item.dart';
 import '../services/media_storage.dart';
 import 'picker_screen.dart';
 
+const _dateFilterLabels = <DateFilter, String>{
+  DateFilter.all: 'Cualquier fecha',
+  DateFilter.today: 'Hoy',
+  DateFilter.last7: 'Últimos 7 días',
+  DateFilter.last30: 'Últimos 30 días',
+  DateFilter.thisYear: 'Este año',
+};
+
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key, required this.storage});
 
@@ -16,15 +24,25 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   List<MediaItem> _allItems = [];
+  List<String> _allTags = [];
   bool _loading = true;
 
-  // Filtro actual: null = mostrar todo.
+  // Filtros activos.
   MediaType? _typeFilter;
+  DateFilter _dateFilter = DateFilter.all;
+  final Set<String> _includeTags = <String>{};
+  final Set<String> _excludeTags = <String>{};
 
-  List<MediaItem> get _visibleItems {
-    if (_typeFilter == null) return _allItems;
-    return _allItems.where((item) => item.type == _typeFilter).toList();
-  }
+  int get _activeFilterCount =>
+      _includeTags.length +
+      _excludeTags.length +
+      (_dateFilter == DateFilter.all ? 0 : 1);
+
+  bool get _hasAnyFilter =>
+      _typeFilter != null ||
+      _dateFilter != DateFilter.all ||
+      _includeTags.isNotEmpty ||
+      _excludeTags.isNotEmpty;
 
   @override
   void initState() {
@@ -33,12 +51,43 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _reload() async {
-    final items = await widget.storage.loadAll();
+    final items = await widget.storage.loadAll(
+      type: _typeFilter,
+      since: _sinceFor(_dateFilter),
+      includeTags: _includeTags,
+      excludeTags: _excludeTags,
+    );
+    final tags = await widget.storage.loadAllTags();
     if (!mounted) return;
     setState(() {
       _allItems = items;
+      _allTags = tags;
       _loading = false;
     });
+  }
+
+  /// Actualiza solo la lista de etiquetas existentes (para sugerencias nuevas).
+  Future<void> _reloadTags() async {
+    final tags = await widget.storage.loadAllTags();
+    if (!mounted) return;
+    setState(() => _allTags = tags);
+  }
+
+  DateTime? _sinceFor(DateFilter filter) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    switch (filter) {
+      case DateFilter.all:
+        return null;
+      case DateFilter.today:
+        return today;
+      case DateFilter.last7:
+        return today.subtract(const Duration(days: 6));
+      case DateFilter.last30:
+        return today.subtract(const Duration(days: 29));
+      case DateFilter.thisYear:
+        return DateTime(now.year);
+    }
   }
 
   // ---------- Importación ----------
@@ -144,10 +193,23 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final items = _visibleItems;
+    final items = _allItems;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Mi galería')),
+      appBar: AppBar(
+        title: const Text('Mi galería'),
+        actions: [
+          IconButton(
+            icon: Badge(
+              isLabelVisible: _activeFilterCount > 0,
+              label: Text('$_activeFilterCount'),
+              child: const Icon(Icons.filter_list),
+            ),
+            onPressed: _openFilters,
+            tooltip: 'Filtros',
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton(
         onPressed: _startImport,
         child: const Icon(Icons.add),
@@ -159,10 +221,15 @@ class _HomeScreenState extends State<HomeScreen> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : items.isEmpty
-                ? const Center(
-                    child: Text(
-                      'Todavía no hay nada.\nPulsa + para importar.',
-                      textAlign: TextAlign.center,
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Text(
+                        _hasAnyFilter
+                            ? 'No hay resultados con estos filtros.'
+                            : 'Todavía no hay nada.\nPulsa + para importar.',
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   )
                 : GridView.builder(
@@ -189,7 +256,10 @@ class _HomeScreenState extends State<HomeScreen> {
         child: ChoiceChip(
           label: Text(label),
           selected: _typeFilter == type,
-          onSelected: (_) => setState(() => _typeFilter = type),
+          onSelected: (_) async {
+            setState(() => _typeFilter = type);
+            await _reload();
+          },
         ),
       );
     }
@@ -212,12 +282,11 @@ class _HomeScreenState extends State<HomeScreen> {
     final file = widget.storage.resolve(item.relativePath);
 
     return GestureDetector(
-      onTap: () => _showMessage(item.relativePath),
+      onTap: () => _openMediaDetails(item),
       child: Stack(
         fit: StackFit.expand,
         children: [
           if (item.type == MediaType.video)
-            // Los videos no tienen miniatura hasta el paso 6.
             Container(
               color: Colors.grey.shade900,
               child: const Center(
@@ -251,8 +320,361 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
+          if (item.tags.isNotEmpty)
+            const Positioned(
+              left: 4,
+              top: 4,
+              child: Icon(Icons.label, color: Colors.white, size: 16),
+            ),
         ],
       ),
+    );
+  }
+
+  // ---------- Filtros ----------
+
+  Future<void> _openFilters() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: 16,
+                bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Filtros',
+                    style: Theme.of(sheetContext).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 12),
+                  _buildTagSection(
+                    label: 'Incluir (debe tener TODAS)',
+                    selected: _includeTags,
+                    suggestions: _allTags,
+                    onAdd: (tag) async {
+                      setSheetState(() => _includeTags.add(tag));
+                      await _reload();
+                    },
+                    onRemove: (tag) async {
+                      setSheetState(() => _includeTags.remove(tag));
+                      await _reload();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  _buildTagSection(
+                    label: 'Excluir (no debe tener NINGUNA)',
+                    selected: _excludeTags,
+                    suggestions: _allTags,
+                    onAdd: (tag) async {
+                      setSheetState(() => _excludeTags.add(tag));
+                      await _reload();
+                    },
+                    onRemove: (tag) async {
+                      setSheetState(() => _excludeTags.remove(tag));
+                      await _reload();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<DateFilter>(
+                    initialValue: _dateFilter,
+                    decoration: const InputDecoration(
+                      labelText: 'Fecha',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      for (final entry in _dateFilterLabels.entries)
+                        DropdownMenuItem(
+                          value: entry.key,
+                          child: Text(entry.value),
+                        ),
+                    ],
+                    onChanged: (value) async {
+                      if (value == null) return;
+                      setSheetState(() => _dateFilter = value);
+                      await _reload();
+                    },
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      TextButton(
+                        onPressed: () async {
+                          setSheetState(() {
+                            _includeTags.clear();
+                            _excludeTags.clear();
+                            _dateFilter = DateFilter.all;
+                          });
+                          await _reload();
+                        },
+                        child: const Text('Limpiar'),
+                      ),
+                      FilledButton(
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        child: const Text('Listo'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildTagSection({
+    required String label,
+    required Set<String> selected,
+    required List<String> suggestions,
+    required Future<void> Function(String) onAdd,
+    required Future<void> Function(String) onRemove,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: Theme.of(context).textTheme.labelLarge),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          runSpacing: 2,
+          children: [
+            for (final tag in selected)
+              Chip(label: Text(tag), onDeleted: () => onRemove(tag)),
+            if (selected.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('Ninguna', style: TextStyle(color: Colors.grey)),
+              ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        _TagInput(
+          suggestions: suggestions.where((t) => !selected.contains(t)).toList(),
+          onPick: onAdd,
+          createVerb: 'Filtrar',
+        ),
+      ],
+    );
+  }
+
+  // ---------- Etiquetas de un archivo ----------
+
+  Future<void> _openMediaDetails(MediaItem item) async {
+    final tags = item.tags.toList();
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            return Padding(
+              padding: EdgeInsets.only(
+                left: 16,
+                right: 16,
+                top: 16,
+                bottom: MediaQuery.of(sheetContext).viewInsets.bottom + 16,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      height: 180,
+                      child: item.type == MediaType.video
+                          ? Container(
+                              color: Colors.grey.shade900,
+                              child: const Center(
+                                child: Icon(Icons.movie, size: 48),
+                              ),
+                            )
+                          : Image.file(
+                              widget.storage.resolve(item.relativePath),
+                              fit: BoxFit.cover,
+                              errorBuilder: (context, error, stackTrace) =>
+                                  Container(
+                                    color: Colors.grey.shade800,
+                                    child: const Center(
+                                      child: Icon(Icons.broken_image),
+                                    ),
+                                  ),
+                            ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    item.relativePath.split('/').last,
+                    style: Theme.of(sheetContext).textTheme.titleMedium,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Text(
+                    '${item.type.name} · ${_formatDate(item.date)} · '
+                    '${_formatSize(item.size)}',
+                    style: Theme.of(sheetContext).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Etiquetas',
+                    style: Theme.of(sheetContext).textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final tag in tags)
+                        Chip(
+                          label: Text(tag),
+                          onDeleted: () async {
+                            await widget.storage.removeTagFromMedia(
+                              item.id,
+                              tag,
+                            );
+                            tags.remove(tag);
+                            setSheetState(() {});
+                            await _reload();
+                          },
+                        ),
+                      if (tags.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'Sin etiquetas',
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  _TagInput(
+                    suggestions: _allTags
+                        .where((t) => !tags.contains(t))
+                        .toList(),
+                    onPick: (tag) async {
+                      await widget.storage.addTagToMedia(item.id, tag);
+                      tags.add(tag);
+                      await _reloadTags();
+                      setSheetState(() {});
+                      await _reload();
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton(
+                      onPressed: () => Navigator.of(sheetContext).pop(),
+                      child: const Text('Listo'),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  String _formatDate(DateTime value) =>
+      value.toLocal().toString().split('.').first.replaceFirst('T', ' ');
+
+  String _formatSize(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+}
+
+/// Campo con sugerencias: escribes y aparecen etiquetas existentes.
+/// Si no existe, ofrece crearla con el texto escrito.
+class _TagInput extends StatefulWidget {
+  const _TagInput({
+    required this.suggestions,
+    required this.onPick,
+    this.createVerb = 'Crear',
+  });
+
+  final List<String> suggestions;
+  final Future<void> Function(String) onPick;
+  final String createVerb;
+
+  @override
+  State<_TagInput> createState() => _TagInputState();
+}
+
+class _TagInputState extends State<_TagInput> {
+  final _controller = TextEditingController();
+  String _typed = '';
+
+  String get _query => _typed.trim().toLowerCase();
+
+  List<String> get _matches {
+    final q = _query;
+    if (q.isEmpty) return widget.suggestions;
+    return widget.suggestions.where((tag) => tag.contains(q)).toList();
+  }
+
+  bool get _canCreate =>
+      _query.isNotEmpty && !widget.suggestions.contains(_query);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pick(String tag) async {
+    final normalized = tag.trim().toLowerCase();
+    if (normalized.isEmpty) return;
+    await widget.onPick(normalized);
+    _controller.clear();
+    setState(() => _typed = '');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TextField(
+          controller: _controller,
+          onChanged: (value) => setState(() => _typed = value),
+          onSubmitted: _pick,
+          decoration: const InputDecoration(
+            hintText: 'Escribe o elige una etiqueta',
+            prefixIcon: Icon(Icons.label_outline),
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 6,
+          children: [
+            if (_canCreate)
+              ActionChip(
+                avatar: const Icon(Icons.add, size: 16),
+                label: Text('${widget.createVerb} «$_query»'),
+                onPressed: () => _pick(_query),
+              ),
+            for (final tag in _matches.take(8))
+              ActionChip(label: Text(tag), onPressed: () => _pick(tag)),
+          ],
+        ),
+      ],
     );
   }
 }

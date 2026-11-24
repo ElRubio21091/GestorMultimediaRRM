@@ -1,6 +1,9 @@
 /// Tipos de contenido que guarda la app.
 enum MediaType { image, video, gif }
 
+/// Filtros rápidos de fecha para la galería.
+enum DateFilter { all, today, last7, last30, thisYear }
+
 /// Un elemento de la galería.
 /// Guarda siempre la ruta RELATIVA (media/abc123.jpg), nunca la absoluta.
 class MediaItem {

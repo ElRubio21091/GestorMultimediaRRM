@@ -7,7 +7,7 @@ import '../models/media_item.dart';
 ///
 /// Tablas:
 ///  - media: un archivo importado (id = hash SHA-256 del contenido).
-///  - tags: etiquetas del paso 4 (se crean ya para no migrar después).
+///  - tags: etiquetas creadas por el usuario.
 ///  - media_tags: relación N:M entre media y tags.
 class MediaDatabase {
   MediaDatabase._(this._db);
@@ -66,16 +66,117 @@ class MediaDatabase {
     ''');
   }
 
-  /// Devuelve los elementos ordenados por fecha (más reciente primero).
-  Future<List<MediaItem>> loadAll() async {
-    final rows = await _db.query('media', orderBy: 'date DESC');
-    return rows.map(_toMediaItem).toList(growable: false);
+  /// Devuelve los elementos que cumplen todos los filtros, ordenados por fecha.
+  ///
+  /// Incluir = la imagen debe tener TODAS las etiquetas indicadas.
+  /// Excluir = la imagen no debe tener NINGUNA de las indicadas.
+  Future<List<MediaItem>> loadAll({
+    MediaType? type,
+    DateTime? since,
+    Set<String> includeTags = const <String>{},
+    Set<String> excludeTags = const <String>{},
+  }) async {
+    final conditions = <String>[];
+    final args = <Object?>[];
+
+    if (type != null) {
+      conditions.add('type = ?');
+      args.add(type.name);
+    }
+    if (since != null) {
+      conditions.add('date >= ?');
+      args.add(since.millisecondsSinceEpoch);
+    }
+
+    const containsTag =
+        'EXISTS ('
+        'SELECT 1 FROM media_tags mt '
+        'JOIN tags t ON t.id = mt.tag_id '
+        'WHERE mt.media_id = media.id AND t.name = ?)';
+    for (final tag in includeTags) {
+      conditions.add(containsTag);
+      args.add(tag);
+    }
+    for (final tag in excludeTags) {
+      conditions.add('NOT $containsTag');
+      args.add(tag);
+    }
+
+    final rows = await _db.query(
+      'media',
+      where: conditions.isEmpty ? null : conditions.join(' AND '),
+      whereArgs: conditions.isEmpty ? null : args,
+      orderBy: 'date DESC',
+    );
+
+    final tagsByMedia = await _loadTagsByMedia();
+
+    return rows
+        .map(
+          (row) => _toMediaItem(
+            row,
+            tagsByMedia[row['id'] as String] ?? const <String>[],
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// Todas las etiquetas existentes, para los desplegables de autocompletado.
+  Future<List<String>> loadAllTags() async {
+    final rows = await _db.query(
+      'tags',
+      columns: ['name'],
+      orderBy: 'name COLLATE NOCASE',
+    );
+    return rows.map((row) => row['name'] as String).toList(growable: false);
+  }
+
+  /// Añade una etiqueta (la crea si no existe) y la asocia al archivo.
+  Future<void> addTagToMedia(String mediaId, String rawTag) async {
+    final name = _normalizeTag(rawTag);
+    if (name.isEmpty) return;
+
+    await _db.transaction((txn) async {
+      await txn.insert('tags', {
+        'name': name,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      final rows = await txn.query(
+        'tags',
+        columns: ['id'],
+        where: 'name = ?',
+        whereArgs: [name],
+        limit: 1,
+      );
+      if (rows.isEmpty) return;
+      await txn.insert('media_tags', {
+        'media_id': mediaId,
+        'tag_id': rows.first['id'] as int,
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    });
+  }
+
+  /// Quita la asociación, pero conserva la etiqueta en la tabla tags.
+  Future<void> removeTagFromMedia(String mediaId, String rawTag) async {
+    final name = _normalizeTag(rawTag);
+    final rows = await _db.query(
+      'tags',
+      columns: ['id'],
+      where: 'name = ?',
+      whereArgs: [name],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+    await _db.delete(
+      'media_tags',
+      where: 'media_id = ? AND tag_id = ?',
+      whereArgs: [mediaId, rows.first['id']],
+    );
   }
 
   /// Inserta o actualiza un elemento.
   ///
   /// Usamos UPDATE en vez de REPLACE: REPLACE borraría la fila y, con ella,
-  /// las etiquetas ya asociadas en media_tags al reimportar un duplicado.
+  /// las etiquetas ya asociadas al reimportar un duplicado.
   Future<void> upsertMedia({
     required String hash,
     required String relativePath,
@@ -109,7 +210,22 @@ class MediaDatabase {
 
   Future<void> close() => _db.close();
 
-  MediaItem _toMediaItem(Map<String, Object?> row) {
+  Future<Map<String, List<String>>> _loadTagsByMedia() async {
+    final rows = await _db.rawQuery('''
+      SELECT mt.media_id AS media_id, t.name AS tag_name
+      FROM media_tags mt
+      JOIN tags t ON t.id = mt.tag_id
+      ORDER BY t.name COLLATE NOCASE
+    ''');
+    final result = <String, List<String>>{};
+    for (final row in rows) {
+      final id = row['media_id'] as String;
+      result.putIfAbsent(id, () => <String>[]).add(row['tag_name'] as String);
+    }
+    return result;
+  }
+
+  MediaItem _toMediaItem(Map<String, Object?> row, List<String> tags) {
     return MediaItem(
       id: row['id'] as String,
       relativePath: row['relative_path'] as String,
@@ -117,6 +233,7 @@ class MediaDatabase {
       date: DateTime.fromMillisecondsSinceEpoch(row['date'] as int),
       hash: row['hash'] as String,
       size: row['size'] as int,
+      tags: tags,
     );
   }
 
@@ -126,4 +243,6 @@ class MediaDatabase {
     }
     return MediaType.image;
   }
+
+  String _normalizeTag(String raw) => raw.trim().toLowerCase();
 }

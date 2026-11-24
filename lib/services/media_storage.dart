@@ -95,8 +95,26 @@ class MediaStorage {
     return registered;
   }
 
-  /// Los elementos se leen de la BD, ordenados por fecha (más reciente primero).
-  Future<List<MediaItem>> loadAll() => _db.loadAll();
+  /// Los elementos se leen de la BD aplicando los filtros indicados.
+  Future<List<MediaItem>> loadAll({
+    MediaType? type,
+    DateTime? since,
+    Set<String> includeTags = const <String>{},
+    Set<String> excludeTags = const <String>{},
+  }) => _db.loadAll(
+    type: type,
+    since: since,
+    includeTags: includeTags,
+    excludeTags: excludeTags,
+  );
+
+  Future<List<String>> loadAllTags() => _db.loadAllTags();
+
+  Future<void> addTagToMedia(String mediaId, String tag) =>
+      _db.addTagToMedia(mediaId, tag);
+
+  Future<void> removeTagFromMedia(String mediaId, String tag) =>
+      _db.removeTagFromMedia(mediaId, tag);
 
   Future<void> close() => _db.close();
 

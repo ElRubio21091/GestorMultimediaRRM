@@ -13,6 +13,7 @@ App móvil privada estilo "booru" para guardar imágenes, vídeos y GIF en el pr
 - Base de datos: **sqflite** (SQL visible, sin generación de código).
 - Estilo de trabajo: código completo + explicación de cada bloque.
 - Al desinstalar la app o resetear el móvil se pierde el almacenamiento privado: hacer copias con el paso 8.
+- Los nombres de etiqueta se normalizan a minúsculas y sin espacios sobrantes.
 
 ## Base de datos (paso 3)
 
@@ -24,16 +25,29 @@ Archivo `gestor_multimedia.db` en `getDatabasesPath()`, versión 1.
 - `PRAGMA foreign_keys = ON` e índice `media(date DESC)`.
 - Al reimportar un duplicado se usa `UPDATE`, nunca `REPLACE`, para no borrar las etiquetas ya asociadas.
 
+## Filtros (paso 4)
+
+- **Tipo:** chips rápidos (Todo / Imágenes / Videos / GIFs).
+- **Etiquetas incluir:** la imagen debe tener TODAS las marcadas (`EXISTS` por cada una).
+- **Etiquetas excluir:** la imagen no debe tener NINGUNA (`NOT EXISTS` por cada una).
+- **Fecha:** cualquier fecha / hoy / últimos 7 días / últimos 30 días / este año.
+- Autocompletado: al escribir se muestran etiquetas existentes que coinciden; en la ficha del archivo aparece "Crear «texto»" y en los filtros "Filtrar «texto»".
+- Tocar una miniatura abre su ficha para añadir o quitar etiquetas.
+
 ## Pasos
 
 - [x] 1. Estructura del proyecto y cuadrícula
 - [x] 2. Importar archivos desde la galería (copia verificada + opción de borrar originales)
 - [x] 3. Base de datos SQLite + registro inicial de los archivos ya importados
-- [ ] 4. Etiquetas y filtros (autocompletado, combinaciones incluir/excluir)
+- [x] 4. Etiquetas y filtros (autocompletado, incluir/excluir, fecha)
 - [ ] 5. Visor a pantalla completa (imagen, GIF, vídeo)
 - [ ] 6. Miniaturas propias (incluidas las de vídeo)
 - [ ] 7. Bloqueo con PIN o huella
 - [ ] 8. Exportar/importar copia de seguridad (ZIP por streaming, cifrado opcional)
+
+## Nota sobre Gradle
+
+`android/gradle.properties` tiene `android.builtInKotlin=true`. Flutter 3.50 sigue mostrando un aviso sobre `photo_manager` porque el plugin contiene un bloque legacy `apply plugin: 'kotlin-android'` dentro de un `if`; es un falso positivo del escáner de texto. La rama moderna se usa igualmente.
 
 ## Seguridad del móvil de pruebas
 
