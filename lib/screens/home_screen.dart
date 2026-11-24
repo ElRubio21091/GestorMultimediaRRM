@@ -281,6 +281,10 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildTile(MediaItem item) {
     final file = widget.storage.resolve(item.relativePath);
+    final previewPath = item.thumbnailPath;
+    final previewFile = previewPath == null
+        ? file
+        : widget.storage.resolve(previewPath);
 
     return GestureDetector(
       onTap: () {
@@ -297,7 +301,7 @@ class _HomeScreenState extends State<HomeScreen> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          if (item.type == MediaType.video)
+          if (item.type == MediaType.video && previewPath == null)
             Container(
               color: Colors.grey.shade900,
               child: const Center(
@@ -306,9 +310,9 @@ class _HomeScreenState extends State<HomeScreen> {
             )
           else
             Image.file(
-              file,
+              previewFile,
               fit: BoxFit.cover,
-              cacheWidth: 300, // decodifica pequeño para ahorrar memoria
+              cacheWidth: 300,
               errorBuilder: (context, error, stackTrace) => Container(
                 color: Colors.grey.shade800,
                 child: const Center(child: Icon(Icons.broken_image)),

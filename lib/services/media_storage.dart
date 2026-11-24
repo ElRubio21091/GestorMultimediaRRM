@@ -9,6 +9,7 @@ import 'package:photo_manager/photo_manager.dart';
 
 import '../models/media_item.dart';
 import 'database.dart';
+import 'thumbnail_service.dart';
 
 /// Resultado de importar un archivo.
 class ImportResult {
@@ -37,7 +38,10 @@ class MediaStorage {
 
   static Future<MediaStorage> open() async {
     final docs = await getApplicationDocumentsDirectory();
-    await Directory(p.join(docs.path, mediaFolder)).create(recursive: true);
+    final mediaDir = Directory(p.join(docs.path, mediaFolder));
+    await mediaDir.create(recursive: true);
+    await Directory(p.join(mediaDir.path, ThumbnailService.thumbsFolder))
+        .create(recursive: true);
 
     final db = await MediaDatabase.open();
     final storage = MediaStorage._(docs, db);
@@ -81,12 +85,21 @@ class MediaStorage {
         name = expectedName;
       }
 
+      final type = mediaTypeFromPath(name);
+      final thumbnailPath = await ThumbnailService.ensureFor(
+        source: file,
+        hash: hash,
+        type: type,
+        mediaDir: dir,
+      );
+
       await _db.upsertMedia(
         hash: hash,
         relativePath: '$mediaFolder/$name',
-        type: mediaTypeFromPath(name),
+        type: type,
         date: await file.lastModified(),
         size: await file.length(),
+        thumbnailPath: thumbnailPath,
       );
       registered++;
     }
@@ -154,14 +167,23 @@ class MediaStorage {
         );
       }
 
+      final type = mediaTypeFromPath(relativePath);
+      final thumbnailPath = await ThumbnailService.ensureFor(
+        source: dest,
+        hash: sourceHash,
+        type: type,
+        mediaDir: Directory(p.join(_docsDir.path, mediaFolder)),
+      );
+
       // La BD es la fuente de verdad a partir de ahora. Si ya existía, solo
       // actualizamos fecha/tamaño; las etiquetas se conservan.
       await _db.upsertMedia(
         hash: sourceHash,
         relativePath: relativePath,
-        type: mediaTypeFromPath(relativePath),
+        type: type,
         date: asset.createDateTime,
         size: await dest.length(),
+        thumbnailPath: thumbnailPath,
       );
 
       return ImportResult.ok(asset.id, duplicate: alreadyThere);

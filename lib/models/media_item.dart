@@ -14,6 +14,7 @@ class MediaItem {
   final List<String> tags; // vacío hasta el paso 4
   final String hash;
   final int size; // bytes
+  final String? thumbnailPath; // ruta relativa dentro de media/thumbs/
 
   const MediaItem({
     required this.id,
@@ -23,6 +24,7 @@ class MediaItem {
     this.tags = const [],
     String? hash,
     this.size = 0,
+    this.thumbnailPath,
   }) : hash = hash ?? id;
 }
 

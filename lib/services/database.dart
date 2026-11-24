@@ -183,6 +183,7 @@ class MediaDatabase {
     required MediaType type,
     required DateTime date,
     required int size,
+    String? thumbnailPath,
   }) async {
     final row = <String, Object?>{
       'id': hash,
@@ -192,6 +193,10 @@ class MediaDatabase {
       'hash': hash,
       'size': size,
     };
+    // No sobrescribimos una miniatura ya guardada si ahora no se pudo generar.
+    if (thumbnailPath != null) {
+      row['thumbnail_path'] = thumbnailPath;
+    }
 
     final existing = await _db.query(
       'media',
@@ -234,6 +239,7 @@ class MediaDatabase {
       hash: row['hash'] as String,
       size: row['size'] as int,
       tags: tags,
+      thumbnailPath: row['thumbnail_path'] as String?,
     );
   }
 
