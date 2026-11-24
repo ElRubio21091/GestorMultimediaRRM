@@ -74,8 +74,11 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
   Future<void> _openSettings() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (_) =>
-            SettingsScreen(onAuthChanged: () => _refresh(), onLockNow: _lock),
+        builder: (_) => SettingsScreen(
+          storage: widget.storage,
+          onAuthChanged: () => _refresh(),
+          onLockNow: _lock,
+        ),
       ),
     );
     if (mounted) await _refresh();

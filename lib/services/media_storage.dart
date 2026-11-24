@@ -52,9 +52,35 @@ class MediaStorage {
     return storage;
   }
 
+  /// Carpeta privada de la app (la usan también las copias de seguridad).
+  String get documentsPath => _docsDir.path;
+
   /// Convierte una ruta relativa guardada en la BD en el archivo real.
   File resolve(String relativePath) =>
       File(p.join(_docsDir.path, relativePath));
+
+  /// Registra un archivo restaurado de una copia, con sus etiquetas.
+  Future<void> restoreMedia({
+    required String hash,
+    required String relativePath,
+    required MediaType type,
+    required DateTime date,
+    required int size,
+    String? thumbnailPath,
+    List<String> tags = const <String>[],
+  }) async {
+    await _db.upsertMedia(
+      hash: hash,
+      relativePath: relativePath,
+      type: type,
+      date: date,
+      size: size,
+      thumbnailPath: thumbnailPath,
+    );
+    for (final tag in tags) {
+      await _db.addTagToMedia(hash, tag);
+    }
+  }
 
   /// Registra en la BD los archivos que ya estaban en la carpeta privada.
   /// Devuelve cuántos se han registrado (o actualizado).

@@ -1,5 +1,7 @@
 # Plan del proyecto
 
+> Para retomar en sesión nueva: `docs/RESUMEN_TACTICO.md`.
+
 ## Objetivo
 
 App móvil privada estilo "booru" para guardar imágenes, vídeos y GIF en el propio móvil, etiquetarlos y filtrarlos por etiqueta, tipo y fecha. Sin servidor, sin cuenta, sin anuncios. El contenido no debe aparecer en la galería del sistema.
@@ -43,7 +45,7 @@ Archivo `gestor_multimedia.db` en `getDatabasesPath()`, versión 1.
 - [x] 5. Visor a pantalla completa (imagen, GIF, vídeo; deslizar, zoom y controles de vídeo)
 - [x] 6. Miniaturas propias en `media/thumbs/` (primer fotograma en imágenes/GIF y vídeo, 320 px)
 - [x] 7. Bloqueo con PIN (hasheado en KeyStore, bloqueo al pasar a fondo). Sin huella: decisión del usuario.
-- [ ] 8. Exportar/importar copia de seguridad (ZIP por streaming, cifrado opcional)
+- [x] 8. Exportar/importar copia de seguridad (ZIP por streaming, cifrado AES-256 opcional)
 
 ## Nota sobre Gradle
 
@@ -58,6 +60,15 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - **Solo PIN**: se descartó `local_auth`/huella por decisión del usuario. El paquete no está en `pubspec.yaml`.
 - `AppGate` bloquea al iniciar si hay PIN y al pasar la app a segundo plano; al bloquear cierra visores y diálogos con `popUntil` para no dejar contenido visible al volver.
 - Ajustes accesibles desde el icono de engranaje de la galería: activar, cambiar o quitar PIN y "Bloquear ahora" para probar.
+
+## Copias de seguridad (paso 8)
+
+- ZIP en `getApplicationDocumentsDirectory()/backups/`, con `manifest.json` (formato 1, fecha, archivos, tipos, etiquetas, miniaturas).
+- `ZipFileEncoder` con `streamed: true`: cada archivo se escribe de uno en uno desde `InputFileStream`, sin cargar todo en memoria.
+- Contraseña opcional: `archive` deriva la clave y cifra las entradas con AES-256; el nombre lleva el sufijo `_cifrada`.
+- Importar: se valida el manifest, se comprueba el SHA-256 de cada archivo antes de aceptarlo y se **fusiona** con la BD actual (`upsertMedia` + etiquetas). Nada se borra.
+- Las rutas del manifest se validan (`media/<hash>.<ext>` y `media/thumbs/<hash>.<ext>`) para evitar path traversal.
+- `share_plus` permite sacar el ZIP del móvil; `file_picker` permite elegir el ZIP a importar.
 
 ## Seguridad del móvil de pruebas
 
