@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../models/media_item.dart';
+import '../models/tag_rule.dart';
 import 'media_storage.dart';
 
 /// Exporta e importa copias de seguridad en ZIP.
@@ -18,8 +19,8 @@ class BackupService {
 
   final MediaStorage _storage;
 
-  static const formatVersion = 3; // v3 guarda también deletedAt (papelera)
-  static const minSupportedFormat = 1; // las copias v1 y v2 también se importan
+  static const formatVersion = 4; // v4 guarda también las reglas automáticas
+  static const minSupportedFormat = 1; // se aceptan copias v1 a v3
   static const manifestName = 'manifest.json';
   static const backupFolder = 'backups';
 
@@ -46,6 +47,7 @@ class BackupService {
       ...await _storage.loadAll(),
       ...await _storage.loadTrashed(),
     ];
+    final rules = await _storage.loadRules();
     final manifest = <String, Object?>{
       'format': formatVersion,
       'createdAt': DateTime.now().millisecondsSinceEpoch,
@@ -66,6 +68,7 @@ class BackupService {
             ],
           },
       ],
+      'rules': [for (final rule in rules) rule.toJson()],
     };
 
     final encoder = ZipFileEncoder(password: encrypted ? password : null);
@@ -222,6 +225,19 @@ class BackupService {
           errors.add('$e');
         }
         onProgress?.call(i + 1, entries.length);
+      }
+
+      // v4: las reglas se restauran tal cual; no se aplican a los archivos ya
+      // importados, solo servirán para altas manuales posteriores.
+      final rulesRaw = decoded['rules'] as List<dynamic>? ?? <dynamic>[];
+      for (final raw in rulesRaw) {
+        final rule = TagRule.fromJson(raw);
+        if (rule == null) continue;
+        try {
+          await _storage.saveTagRule(rule.source, rule.extras);
+        } catch (e) {
+          errors.add('Regla ${rule.source}: $e');
+        }
       }
 
       return BackupImportResult(

@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
 import '../models/media_item.dart';
+import '../models/tag_rule.dart';
 import 'database.dart';
 import 'thumbnail_service.dart';
 
@@ -207,6 +208,39 @@ class MediaStorage {
 
   Future<void> removeTagFromMedia(String mediaId, String tag) =>
       _db.removeTagFromMedia(mediaId, tag);
+
+  // ---------- Gestor de etiquetas y reglas automáticas ----------
+
+  Future<List<TagCatalogEntry>> loadTagCatalog({
+    String query = '',
+    int limit = 100,
+    int offset = 0,
+  }) => _db.loadTagCatalog(query: query, limit: limit, offset: offset);
+
+  Future<void> createTag(String tag, TagKind kind) => _db.createTag(tag, kind);
+
+  Future<List<TagRule>> loadRules() => _db.loadRules();
+
+  Future<void> saveTagRule(String source, List<TagEntry> extras) =>
+      _db.saveTagRule(source, extras);
+
+  Future<void> removeTagRule(String source) => _db.removeTagRule(source);
+
+  Future<void> deleteTagGlobally(String tag) => _db.deleteTagGlobally(tag);
+
+  /// Alta manual: aplica la regla de la etiqueta una sola vez. Las copias
+  /// importadas usan [restoreMedia] y no pasan por aquí.
+  Future<void> addTagToMediaWithRules(
+    String mediaId,
+    String tag, [
+    TagKind kind = TagKind.normal,
+  ]) async {
+    await _db.addTagToMedia(mediaId, tag, kind);
+    final rule = await _db.ruleFor(tag);
+    for (final extra in extrasFor(rule, tag)) {
+      await _db.addTagToMedia(mediaId, extra.name, extra.kind);
+    }
+  }
 
   Future<void> close() => _db.close();
 

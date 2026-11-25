@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../services/auth_service.dart';
 import '../services/media_storage.dart';
 import 'backup_screen.dart';
+import 'tag_manager_screen.dart';
 import 'trash_screen.dart';
 
 /// Ajustes de seguridad: bloqueo con PIN, copias y bloqueo manual.
@@ -120,6 +121,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: () => _setPin(changing: true),
                   ),
                 const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.label_outline),
+                  title: const Text('Etiquetas'),
+                  subtitle: const Text(
+                    'Buscar, cambiar tipo, borrar y reglas automáticas.',
+                  ),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => TagManagerScreen(storage: widget.storage),
+                    ),
+                  ),
+                ),
                 ListTile(
                   leading: const Icon(Icons.delete_outline),
                   title: const Text('Papelera'),

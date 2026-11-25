@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
 import '../models/media_item.dart';
+import '../models/tag_rule.dart';
 
 /// Qué conjunto de archivos se consulta: galería o papelera.
 enum MediaTrashFilter { active, trashed }
@@ -18,8 +21,8 @@ class MediaDatabase {
   final Database _db;
 
   static const dbName = 'gestor_multimedia.db';
-  // v2 añade tags.kind; v3 añade media.deleted_at para la papelera.
-  static const dbVersion = 3;
+  // v2 añade tags.kind; v3 añade media.deleted_at; v4 añade tag_rules.
+  static const dbVersion = 4;
 
   static Future<MediaDatabase> open() async {
     final dbPath = p.join(await getDatabasesPath(), dbName);
@@ -42,6 +45,9 @@ class MediaDatabase {
           await db.execute(
             'CREATE INDEX media_trash_idx ON media(deleted_at, date DESC)',
           );
+        }
+        if (oldVersion < 4) {
+          await _createTagRulesTable(db);
         }
       },
     );
@@ -83,7 +89,17 @@ class MediaDatabase {
         FOREIGN KEY (tag_id) REFERENCES tags(id) ON DELETE CASCADE
       )
     ''');
+    await _createTagRulesTable(db);
   }
+
+  /// Reglas «al añadir X, añadir también Y y Z». Se guarda el origen ya
+  /// normalizado y los extras como JSON de TagEntry.
+  static Future<void> _createTagRulesTable(Database db) => db.execute('''
+    CREATE TABLE IF NOT EXISTS tag_rules (
+      source_tag TEXT PRIMARY KEY,
+      extras_json TEXT NOT NULL DEFAULT '[]'
+    )
+  ''');
 
   /// Devuelve los elementos que cumplen todos los filtros, ordenados por fecha.
   ///
@@ -231,42 +247,250 @@ class MediaDatabase {
     if (name.isEmpty) return;
 
     await _db.transaction((txn) async {
-      await txn.insert('tags', {
-        'name': name,
-        'kind': kind.name,
-      }, conflictAlgorithm: ConflictAlgorithm.ignore);
-      if (kind != TagKind.normal) {
-        await txn.update(
-          'tags',
-          {'kind': kind.name},
-          where: "name = ? AND kind = 'normal'",
-          whereArgs: [name],
-        );
-      }
-      final rows = await txn.query(
-        'tags',
-        columns: ['id'],
-        where: 'name = ?',
-        whereArgs: [name],
-        limit: 1,
-      );
-      if (rows.isEmpty) return;
+      final tagId = await _ensureTagId(txn, name, kind);
+      if (tagId == null) return;
       await txn.insert('media_tags', {
         'media_id': mediaId,
-        'tag_id': rows.first['id'] as int,
+        'tag_id': tagId,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
     });
   }
 
-  /// Cambia el tipo de una etiqueta existente (normal/franquicia/personaje).
-  Future<void> setTagKind(String rawTag, TagKind kind) async {
-    await _db.update(
-      'tags',
-      {'kind': kind.name},
-      where: 'name = ?',
-      whereArgs: [_normalizeTag(rawTag)],
-    );
+  /// Crea una etiqueta suelta desde el gestor, sin asociarla a ningún archivo.
+  Future<void> createTag(String rawTag, TagKind kind) async {
+    await _db.transaction((txn) => _ensureTagId(txn, rawTag, kind));
   }
+
+  /// Devuelve el id de la etiqueta, creándola o promoviéndola si hace falta.
+  /// Nunca degrada una etiqueta ya clasificada.
+  Future<int?> _ensureTagId(
+    DatabaseExecutor txn,
+    String rawTag,
+    TagKind kind,
+  ) async {
+    final name = _normalizeTag(rawTag);
+    if (name.isEmpty) return null;
+    await txn.insert('tags', {
+      'name': name,
+      'kind': kind.name,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    if (kind != TagKind.normal) {
+      await txn.update(
+        'tags',
+        {'kind': kind.name},
+        where: "name = ? AND kind = 'normal'",
+        whereArgs: [name],
+      );
+    }
+    final rows = await txn.query(
+      'tags',
+      columns: ['id'],
+      where: 'name = ?',
+      whereArgs: [name],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.first['id'] as int;
+  }
+
+  /// Cambia el tipo de una etiqueta existente (normal/franquicia/personaje)
+  /// y mantiene coherentes las copias que aparecen en las reglas.
+  Future<void> setTagKind(String rawTag, TagKind kind) async {
+    final name = _normalizeTag(rawTag);
+    if (name.isEmpty) return;
+    await _db.transaction((txn) async {
+      await txn.update(
+        'tags',
+        {'kind': kind.name},
+        where: 'name = ?',
+        whereArgs: [name],
+      );
+      final rows = await txn.query(
+        'tag_rules',
+        columns: ['source_tag', 'extras_json'],
+      );
+      for (final row in rows) {
+        final extras = _decodeExtras(row['extras_json'] as String?);
+        var changed = false;
+        final updated = <TagEntry>[];
+        for (final extra in extras) {
+          if (extra.name == name && extra.kind != kind) {
+            updated.add(TagEntry(extra.name, kind));
+            changed = true;
+          } else {
+            updated.add(extra);
+          }
+        }
+        if (!changed) continue;
+        await txn.update(
+          'tag_rules',
+          {'extras_json': _encodeExtras(updated)},
+          where: 'source_tag = ?',
+          whereArgs: [row['source_tag']],
+        );
+      }
+    });
+  }
+
+  /// Catálogo completo para Ajustes → Etiquetas, con búsqueda y por bloques.
+  Future<List<TagCatalogEntry>> loadTagCatalog({
+    String query = '',
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    final q = query.trim().toLowerCase();
+    final where = q.isEmpty ? '' : 'WHERE t.name LIKE ?';
+    final args = <Object?>[if (q.isNotEmpty) '%$q%', limit, offset];
+    final rows = await _db.rawQuery('''
+      SELECT t.name AS name, t.kind AS kind,
+        (SELECT COUNT(*) FROM media_tags mt WHERE mt.tag_id = t.id) AS use_count
+      FROM tags t
+      $where
+      ORDER BY t.name COLLATE NOCASE
+      LIMIT ? OFFSET ?
+    ''', args);
+    return rows
+        .map(
+          (row) => TagCatalogEntry(
+            row['name'] as String,
+            _kindFromDb(row['kind'] as String?),
+            (row['use_count'] as int?) ?? 0,
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// Todas las reglas guardadas.
+  Future<List<TagRule>> loadRules() async {
+    final rows = await _db.query(
+      'tag_rules',
+      columns: ['source_tag', 'extras_json'],
+      orderBy: 'source_tag COLLATE NOCASE',
+    );
+    return rows
+        .map(
+          (row) => TagRule(
+            row['source_tag'] as String,
+            _decodeExtras(row['extras_json'] as String?),
+          ),
+        )
+        .toList(growable: false);
+  }
+
+  /// Regla de una etiqueta concreta (o null si no tiene).
+  Future<TagRule?> ruleFor(String rawTag) async {
+    final name = _normalizeTag(rawTag);
+    if (name.isEmpty) return null;
+    final rows = await _db.query(
+      'tag_rules',
+      columns: ['extras_json'],
+      where: 'source_tag = ?',
+      whereArgs: [name],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return TagRule(name, _decodeExtras(rows.first['extras_json'] as String?));
+  }
+
+  /// Guarda (o sustituye) la regla de una etiqueta. Si se queda sin extras,
+  /// se elimina la regla. Los extras también entran en el catálogo para que
+  /// se pueda ver y cambiar su tipo antes de usarla.
+  Future<void> saveTagRule(String rawSource, List<TagEntry> extras) async {
+    final source = _normalizeTag(rawSource);
+    if (source.isEmpty) return;
+    final unique = <String, TagEntry>{};
+    for (final extra in extras) {
+      final name = _normalizeTag(extra.name);
+      if (name.isEmpty || name == source) continue;
+      unique[name] = TagEntry(name, extra.kind);
+    }
+    await _db.transaction((txn) async {
+      await _ensureTagId(txn, source, TagKind.normal);
+      final clean = <TagEntry>[];
+      for (final extra in unique.values) {
+        final name = _normalizeTag(extra.name);
+        if (await _ensureTagId(txn, name, extra.kind) == null) continue;
+        // Si ya existía con otro tipo, gana el tipo real del catálogo: evita
+        // que la regla diga «normal» mientras la etiqueta es franquicia.
+        final rows = await txn.query(
+          'tags',
+          columns: ['kind'],
+          where: 'name = ?',
+          whereArgs: [name],
+          limit: 1,
+        );
+        clean.add(TagEntry(name, _kindFromDb(rows.first['kind'] as String?)));
+      }
+      if (clean.isEmpty) {
+        await txn.delete(
+          'tag_rules',
+          where: 'source_tag = ?',
+          whereArgs: [source],
+        );
+        return;
+      }
+      await txn.insert('tag_rules', {
+        'source_tag': source,
+        'extras_json': _encodeExtras(clean),
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+    });
+  }
+
+  Future<void> removeTagRule(String rawTag) => _db.delete(
+    'tag_rules',
+    where: 'source_tag = ?',
+    whereArgs: [_normalizeTag(rawTag)],
+  );
+
+  /// Borra la etiqueta del catálogo y de todas las imágenes (CASCADE),
+  /// y limpia cualquier regla donde apareciera como origen o como extra.
+  Future<void> deleteTagGlobally(String rawTag) async {
+    final name = _normalizeTag(rawTag);
+    if (name.isEmpty) return;
+    await _db.transaction((txn) async {
+      await txn.delete('tags', where: 'name = ?', whereArgs: [name]);
+      await txn.delete('tag_rules', where: 'source_tag = ?', whereArgs: [name]);
+      final rows = await txn.query(
+        'tag_rules',
+        columns: ['source_tag', 'extras_json'],
+      );
+      for (final row in rows) {
+        final extras = _decodeExtras(row['extras_json'] as String?);
+        final remaining = extras.where((e) => e.name != name).toList();
+        if (remaining.length == extras.length) continue;
+        if (remaining.isEmpty) {
+          await txn.delete(
+            'tag_rules',
+            where: 'source_tag = ?',
+            whereArgs: [row['source_tag']],
+          );
+        } else {
+          await txn.update(
+            'tag_rules',
+            {'extras_json': _encodeExtras(remaining)},
+            where: 'source_tag = ?',
+            whereArgs: [row['source_tag']],
+          );
+        }
+      }
+    });
+  }
+
+  List<TagEntry> _decodeExtras(String? raw) {
+    if (raw == null || raw.isEmpty) return const <TagEntry>[];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) return const <TagEntry>[];
+      return decoded
+          .map(TagEntry.fromJson)
+          .where((entry) => entry.name.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return const <TagEntry>[];
+    }
+  }
+
+  String _encodeExtras(List<TagEntry> extras) =>
+      jsonEncode([for (final extra in extras) extra.toJson()]);
 
   /// Personajes que aparecen en imágenes que también tienen esa franquicia.
   /// Permite elegir uno al azar sin obligar a que todas las imágenes tengan
@@ -421,6 +645,13 @@ class MediaDatabase {
       if (type.name == name) return type;
     }
     return MediaType.image;
+  }
+
+  TagKind _kindFromDb(String? name) {
+    for (final kind in TagKind.values) {
+      if (kind.name == name) return kind;
+    }
+    return TagKind.normal;
   }
 
   String _normalizeTag(String raw) => raw.trim().toLowerCase();

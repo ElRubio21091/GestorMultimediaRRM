@@ -64,7 +64,7 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 
 ## Copias de seguridad (paso 8)
 
-- ZIP en `getApplicationDocumentsDirectory()/backups/`, con `manifest.json` (formato 3, fecha, archivos, tipos, etiquetas con su tipo, `deletedAt` y miniaturas; se aceptan copias v1 y v2).
+- ZIP en `getApplicationDocumentsDirectory()/backups/`, con `manifest.json` (formato 4, fecha, archivos, tipos, etiquetas con su tipo, `deletedAt`, reglas y miniaturas; se aceptan copias v1-v3).
 - `ZipFileEncoder` con `streamed: true`: cada archivo se escribe de uno en uno desde `InputFileStream`, sin cargar todo en memoria.
 - Contraseña opcional: `archive` deriva la clave y cifra las entradas con AES-256; el nombre lleva el sufijo `_cifrada`.
 - Importar: se valida el manifest, se comprueba el SHA-256 de cada archivo antes de aceptarlo y se **fusiona** con la BD actual (`upsertMedia` + etiquetas). Nada se borra.
@@ -85,12 +85,23 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - En la ficha de cada imagen se elige el tipo con el que se crean las etiquetas nuevas; tocar una etiqueta existente cambia su tipo (afecta a todas las imágenes que la usan).
 - Los chips muestran el tipo y un color: morado = franquicia, verde = personaje, gris = normal.
 - En Filtros hay un selector de franquicia y **Elegir personaje al azar**: consulta los personajes que comparten imagen con esa franquicia, elige uno con `Random` y deja la galería filtrada por franquicia + personaje.
-- La copia de seguridad usa formato 3 (añade `deletedAt` y exporta también la papelera); sigue aceptando copias v1 y v2.
+- La copia de seguridad usa formato 4 (añade `deletedAt` y las reglas automáticas); sigue aceptando copias v1-v3.
 - Papelera en `media.deleted_at` (BD v3): mover/restaurar solo cambia la BD; *eliminar definitivamente* borra archivo, miniatura y fila. Accesible desde Ajustes.
 - Selección múltiple en la galería (AppBar o pulsación larga) con acciones: etiquetar en lote, mover a papelera y copiar a la galería del sistema (`photo_manager`, con aviso y permiso bajo demanda).
 - Paginación incremental de 80 en 80 por keyset `(date, id)`; se dispara al llegar al final de la cuadrícula y también desde el visor (`onNearEnd`). Los filtros reinician la paginación.
-- Los paneles de Filtros y de ficha usan `_scrollableSheet()`: `SafeArea` + `SingleChildScrollView` con padding para el teclado y la barra de navegación de Android. Hay un check arriba para cerrarlos sin llegar al botón inferior.
+- Los paneles de Filtros y de ficha usan `scrollableSheet()` (compartido en `lib/widgets/sheet_body.dart`): `SafeArea` + `SingleChildScrollView` con padding para el teclado y la barra de navegación de Android. Hay un check arriba para cerrarlos sin llegar al botón inferior.
 - Quitar etiquetas: en la ficha, solo el texto del chip cambia el tipo; la X borra la asociación. En el visor, cada chip lleva X y oculta la etiqueta borrada durante esa sesión.
+
+### Gestor de etiquetas y reglas automáticas
+
+- Ajustes → **Etiquetas**: buscador con resultados por bloques, creación de etiquetas sueltas, cambio de tipo, borrado global con confirmación y regla «al añadir X, añadir también Y y Z».
+- BD v4: `tag_rules(source_tag, extras_json)`; `TagRule`/`TagCatalogEntry` en `lib/models/tag_rule.dart`.
+- «Serie» no es un tipo nuevo: es Franquicia.
+- Borrar globalmente quita la etiqueta del catálogo y de todas las imágenes (CASCADE), y limpia las reglas donde era origen o extra.
+- La regla se dispara solo en altas manuales (ficha de imagen y etiquetado en lote); no en importaciones ni en imágenes antiguas, y no se deshace al quitar la etiqueta origen.
+- `extrasFor()` evita el origen, duplicados y la recursión. Ejemplo: `vaporeon` → `pokemon` (franquicia) + `eeveelution` (normal).
+- No hay límite fijo de etiquetas; el buscador y el recorte de sugerencias de `TagInput` evitan que un catálogo grande haga la interfaz pesada.
+- Pruebas headless en `test/tag_rule_test.dart` (`flutter test`), útiles sin móvil.
 
 ## Seguridad del móvil de pruebas
 

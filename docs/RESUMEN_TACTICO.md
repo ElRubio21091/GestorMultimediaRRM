@@ -5,9 +5,10 @@
 
 ## Estado actual
 
-- Último commit subido: `edac69d` — *Papelera, selección múltiple, paginación y quitar etiquetas*. `origin/main` sincronizado (anterior = `20e0ec6`).
+- Último commit subido: `b9f4e54` — *Actualizar resumen táctico con el estado final*. `origin/main` sincronizado (anterior = `edac69d`).
 - Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación y quitar etiquetas.
-- Sin cambios pendientes. Próxima sesión: esperar a que el usuario pida el siguiente paso.
+- Trabajo actual **sin commitear**: gestor de etiquetas en Ajustes (buscar, cambiar tipo, borrar globalmente) y reglas automáticas «al añadir X, añadir también Y y Z». Sin prueba en móvil: el usuario está fuera de casa.
+- Próxima sesión: revisar este bloque con el usuario antes de hacer commit/push.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
 - Regla: **no avanzar de paso sin que el usuario lo pida**; cada paso debe dejar la app funcionando.
@@ -18,7 +19,7 @@
 - Windows 11, Flutter **3.50.0 stable**, Dart 3.14.0, Android SDK 36.
 - Móvil de pruebas: Xiaomi `24095PCADG` (HyperOS/MIUI).
 - Git: rama `main`, remoto `https://github.com/ElRubio21091/GestorMultimediaRRM.git`.
-- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d`.
+- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54`.
 
 ## Dependencias
 
@@ -34,7 +35,8 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 | `lib/main.dart` | Inicializa plugins, `MediaStorage.open()`, tema oscuro, `home: AppGate` |
 | `lib/app_gate.dart` | Bloqueo al arrancar y al pasar a fondo; cierra visores con `popUntil` |
 | `lib/models/media_item.dart` | `MediaItem`, `DateFilter`, `TagKind` y `TagEntry` (etiquetas con tipo) |
-| `lib/services/database.dart` | BD sqflite v3: `media(deleted_at)`, `tags(kind)`, `media_tags`; filtros, paginación y personajes por franquicia |
+| `lib/models/tag_rule.dart` | `TagRule`, `TagCatalogEntry` y `extrasFor()` (reglas automáticas) |
+| `lib/services/database.dart` | BD sqflite v4: `media(deleted_at)`, `tags(kind)`, `tag_rules`, `media_tags`; filtros, paginación, reglas y personajes por franquicia |
 | `lib/widgets/app_cover.dart` | Portada `aura.jpg` reutilizable (cabecera + pantalla de bloqueo) |
 | `lib/services/media_storage.dart` | Carpeta privada, importación verificada por hash, `syncFilesystem`, delegados |
 | `lib/services/thumbnail_service.dart` | Miniaturas 320 px en `media/thumbs/` (PNG imágenes/GIF, JPEG vídeo) |
@@ -44,10 +46,14 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 | `lib/screens/picker_screen.dart` | Selector de galería (`photo_manager`) |
 | `lib/screens/viewer_screen.dart` | Visor: PageView, zoom, play/pausa y progreso de vídeo |
 | `lib/screens/lock_screen.dart` | Pantalla de PIN |
-| `lib/screens/settings_screen.dart` | Activar/cambiar/quitar PIN, entrada a copias y papelera, "Bloquear ahora" |
+| `lib/screens/settings_screen.dart` | Activar/cambiar/quitar PIN, entrada a etiquetas, copias y papelera, "Bloquear ahora" |
+| `lib/screens/tag_manager_screen.dart` | Gestor de etiquetas: buscador, tipos, borrado global y reglas |
 | `lib/screens/trash_screen.dart` | Papelera: restaurar, borrar definitivamente y vaciar |
+| `lib/widgets/sheet_body.dart` | `scrollableSheet()` compartido por la galería y el gestor |
+| `lib/widgets/tag_input.dart` | `TagInput` compartido, con sugerencias recortadas |
 | `lib/services/backup_service.dart` | Exportar ZIP streaming y restaurar verificando SHA-256 |
 | `lib/screens/backup_screen.dart` | UI de exportar/importar, contraseña y compartir |
+| `test/tag_rule_test.dart` | Pruebas headless de reglas (sin móvil) |
 | `docs/PLAN.md` | Plan de 8 pasos con decisiones |
 | `docs/RESUMEN_TACTICO.md` | Este archivo: punto de control para sesión nueva |
 
@@ -58,7 +64,9 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - Nombre de archivo = **SHA-256 del contenido**; ese hash es la PK de `media`.
 - Duplicados: `UPDATE`, **nunca `REPLACE`**, para conservar etiquetas.
 - Etiquetas normalizadas a minúsculas; incluir = TODAS, excluir = NINGUNA.
-- `tags.kind` = `normal`/`franchise`/`character`; **ningún tipo es obligatorio**.
+- `tags.kind` = `normal`/`franchise`/`character`; **ningún tipo es obligatorio**. «Serie» = Franquicia (no hay tipo nuevo).
+- Las reglas automáticas se aplican **solo en altas manuales** (ficha y lote); no en importaciones ni en imágenes antiguas, y no se deshacen al quitar la etiqueta origen.
+- Borrar una etiqueta desde el gestor es global: la quita del catálogo, de todas las imágenes y de las reglas donde apareciera.
 - `aura.jpg` es la portada: asset + icono launcher (cuadrado/redondo) + splash + cabeceras.
 - Miniaturas en `media/thumbs/`, reutilizadas si existen.
 - `video_thumbnail` se descartó: usa `jcenter()`/AGP 4.1.0 y Gradle 9 lo rechaza.
@@ -71,8 +79,8 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - **Etiquetas tipadas**: en la ficha se elige el tipo de las nuevas (`ChoiceChip`); tocar una etiqueta existente abre un `SimpleDialog` para cambiar su tipo. Colores: morado franquicia, verde personaje, gris normal.
 - **Personaje aleatorio**: Filtros → selector de franquicia → *Elegir personaje al azar* (`Random` sobre `charactersForFranchise`) → aplica `includeTags = {franquicia, personaje}` y cierra el sheet.
 - La BD pasa a **v2** (`ALTER TABLE tags ADD COLUMN kind ...`); las etiquetas antiguas quedan como `normal` y luego a **v3** (`ALTER TABLE media ADD COLUMN deleted_at`) para la papelera.
-- Arreglo de UI: `_scrollableSheet()` envuelve los dos paneles en `SafeArea(top: false)` + `SingleChildScrollView`, con padding de teclado (`viewInsets`) y de barra de navegación. Así no sale *bottom overflowed by 88 px* al crear tags y los 3 botones de Android no tapan *Listo*. Además hay un **check** arriba en Filtros y en la ficha para cerrar sin depender del botón inferior.
-- El backup pasó a **formato 2** (`{name, kind}`) y ahora a **formato 3** (`deletedAt` por archivo); acepta copias v1 y v2.
+- Arreglo de UI: `scrollableSheet()` (extraído a `lib/widgets/sheet_body.dart`) envuelve los paneles en `SafeArea(top: false)` + `SingleChildScrollView`, con padding de teclado (`viewInsets`) y de barra de navegación. Así no sale *bottom overflowed by 88 px* al crear tags y los 3 botones de Android no tapan *Listo*. Además hay un **check** arriba en Filtros y en la ficha para cerrar sin depender del botón inferior.
+- El backup pasó a **formato 2** (`{name, kind}`), luego a **formato 3** (`deletedAt`) y ahora a **formato 4** (reglas); acepta copias v1-v3.
 
 ## Papelera, selección múltiple y paginación (probado y subido)
 
@@ -83,9 +91,20 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - Arreglo posterior: en la ficha, el `GestureDetector` envolvía todo el `Chip` y la X abría el diálogo de tipo en vez de borrar. Ahora solo el texto (icono + nombre) cambia el tipo y la X borra. El visor también permite quitar etiquetas con su X (ocultándolas en la sesión y borrándolas de la BD).
 - Verificado: `dart format lib`, `flutter analyze` (sin avisos) y `flutter build apk --debug` (solo el aviso KGP conocido). Todo probado por el usuario en móvil.
 
+## Gestor de etiquetas y reglas automáticas (sin commitear, sin prueba móvil)
+
+- Ajustes → **Etiquetas**: buscador con `LIKE` y resultados de 100 en 100, botón **+** para crear una etiqueta suelta, ficha con tipo, regla y borrado global.
+- BD **v4**: tabla `tag_rules(source_tag, extras_json)`; los extras son `TagEntry` JSON. `setTagKind` mantiene coherentes las copias dentro de las reglas; `deleteTagGlobally` limpia origen y extras en reglas y borra asociaciones por CASCADE.
+- **Borrar globalmente** confirmado con nº de imágenes y nº de reglas afectadas.
+- **Regla**: al añadir manualmente la etiqueta origen (ficha individual o etiquetado múltiple), `addTagToMediaWithRules()` añade los extras respetando su tipo; `extrasFor()` excluye el origen, deduplica y aplica un solo nivel (sin recursión). Ejemplo: `vaporeon` (personaje) → `pokemon` (franquicia) + `eeveelution` (normal).
+- La regla **no** se aplica al importar ZIP ni a imágenes antiguas; quitar la etiqueta origen **no** quita los extras.
+- Copias **formato 4**: `manifest.json` incluye `rules`; se siguen aceptando v1-v3.
+- Widgets compartidos: `scrollableSheet()` y `TagInput` (con sugerencias recortadas a 30).
+- Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` ✅, **`flutter test` → 5 pruebas ✅**, `flutter build apk --debug` ✅.
+
 ## Paso 8: copia de seguridad (probado por el usuario)
 
-- ZIP en `getApplicationDocumentsDirectory()/backups/` con `manifest.json` (formato 3, fecha, media, tipos, etiquetas con tipo, `deletedAt` y miniaturas; se exportan activos y papelera).
+- ZIP en `getApplicationDocumentsDirectory()/backups/` con `manifest.json` (formato 4, fecha, media, tipos, etiquetas con tipo, `deletedAt`, reglas y miniaturas; se exportan activos y papelera).
 - `ZipFileEncoder` con `streamed: true`: `InputFileStream` por archivo; no se carga todo en memoria.
 - Contraseña opcional: `archive` usa AES-256 (WinZip AES, clave derivada por PBKDF2). El nombre del ZIP lleva `_cifrada`.
 - Importar valida el manifest, comprueba SHA-256 de cada archivo y **fusiona** con la BD (`restoreMedia` → `upsertMedia` + etiquetas); no borra nada.
@@ -101,6 +120,7 @@ cd "C:\Users\Raul\Desktop\ProyectoPersonal\gestor_multimedia_rrm"
 flutter devices
 flutter run          # r = hot reload, R = hot restart, q = salir
 flutter analyze
+flutter test           # reglas automáticas, sin necesidad de móvil
 flutter build apk --debug
 flutter build apk --release   # para la versión con datos reales
 git status -sb

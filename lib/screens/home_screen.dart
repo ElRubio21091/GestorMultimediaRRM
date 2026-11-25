@@ -6,6 +6,8 @@ import 'package:photo_manager/photo_manager.dart';
 import '../models/media_item.dart';
 import '../services/media_storage.dart';
 import '../widgets/app_cover.dart';
+import '../widgets/sheet_body.dart';
+import '../widgets/tag_input.dart';
 import 'picker_screen.dart';
 import 'viewer_screen.dart';
 
@@ -308,24 +310,6 @@ class _HomeScreenState extends State<HomeScreen> {
       ..showSnackBar(SnackBar(content: Text(text)));
   }
 
-  /// Cuerpo de los paneles inferiores: se puede desplazar cuando aparece el
-  /// teclado (evita el "bottom overflowed") y deja hueco para la barra de
-  /// navegación de Android (los 3 botones), para que "Listo" nunca quede tapado.
-  Widget _scrollableSheet(BuildContext context, Widget child) {
-    return SafeArea(
-      top: false,
-      child: SingleChildScrollView(
-        padding: EdgeInsets.only(
-          left: 16,
-          right: 16,
-          top: 16,
-          bottom: MediaQuery.of(context).viewInsets.bottom + 16,
-        ),
-        child: child,
-      ),
-    );
-  }
-
   // ---------- Selección múltiple ----------
 
   List<MediaItem> get _selectedItems => _allItems
@@ -387,7 +371,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
-            return _scrollableSheet(
+            return scrollableSheet(
               sheetContext,
               Column(
                 mainAxisSize: MainAxisSize.min,
@@ -422,12 +406,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  _TagInput(
+                  TagInput(
                     suggestions: _allTags,
                     onPick: (tag) async {
                       final count = _selectedIds.length;
                       for (final id in _selectedIds) {
-                        await widget.storage.addTagToMedia(id, tag, kind);
+                        await widget.storage.addTagToMediaWithRules(
+                          id,
+                          tag,
+                          kind,
+                        );
                       }
                       if (!mounted || !sheetContext.mounted) return;
                       Navigator.of(sheetContext).pop();
@@ -843,7 +831,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
-            return _scrollableSheet(
+            return scrollableSheet(
               sheetContext,
               Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1035,7 +1023,7 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         const SizedBox(height: 6),
-        _TagInput(
+        TagInput(
           suggestions: suggestions.where((t) => !selected.contains(t)).toList(),
           onPick: onAdd,
           createVerb: 'Filtrar',
@@ -1056,7 +1044,7 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
-            return _scrollableSheet(
+            return scrollableSheet(
               sheetContext,
               Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1175,13 +1163,17 @@ class _HomeScreenState extends State<HomeScreen> {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  _TagInput(
+                  TagInput(
                     suggestions: _allTags
                         .where((t) => !tags.contains(t))
                         .toList(),
                     onPick: (tag) async {
                       final kind = _newTagKind;
-                      await widget.storage.addTagToMedia(item.id, tag, kind);
+                      await widget.storage.addTagToMediaWithRules(
+                        item.id,
+                        tag,
+                        kind,
+                      );
                       tags.add(tag);
                       await _reloadTags();
                       setSheetState(() {});
@@ -1212,86 +1204,5 @@ class _HomeScreenState extends State<HomeScreen> {
     if (bytes < 1024) return '$bytes B';
     if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
     return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
-  }
-}
-
-/// Campo con sugerencias: escribes y aparecen etiquetas existentes.
-/// Si no existe, ofrece crearla con el texto escrito.
-class _TagInput extends StatefulWidget {
-  const _TagInput({
-    required this.suggestions,
-    required this.onPick,
-    this.createVerb = 'Crear',
-  });
-
-  final List<String> suggestions;
-  final Future<void> Function(String) onPick;
-  final String createVerb;
-
-  @override
-  State<_TagInput> createState() => _TagInputState();
-}
-
-class _TagInputState extends State<_TagInput> {
-  final _controller = TextEditingController();
-  String _typed = '';
-
-  String get _query => _typed.trim().toLowerCase();
-
-  List<String> get _matches {
-    final q = _query;
-    if (q.isEmpty) return widget.suggestions;
-    return widget.suggestions.where((tag) => tag.contains(q)).toList();
-  }
-
-  bool get _canCreate =>
-      _query.isNotEmpty && !widget.suggestions.contains(_query);
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  Future<void> _pick(String tag) async {
-    final normalized = tag.trim().toLowerCase();
-    if (normalized.isEmpty) return;
-    await widget.onPick(normalized);
-    _controller.clear();
-    setState(() => _typed = '');
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        TextField(
-          controller: _controller,
-          onChanged: (value) => setState(() => _typed = value),
-          onSubmitted: _pick,
-          decoration: const InputDecoration(
-            hintText: 'Escribe o elige una etiqueta',
-            prefixIcon: Icon(Icons.label_outline),
-            border: OutlineInputBorder(),
-            isDense: true,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Wrap(
-          spacing: 6,
-          children: [
-            if (_canCreate)
-              ActionChip(
-                avatar: const Icon(Icons.add, size: 16),
-                label: Text('${widget.createVerb} «$_query»'),
-                onPressed: () => _pick(_query),
-              ),
-            for (final tag in _matches.take(8))
-              ActionChip(label: Text(tag), onPressed: () => _pick(tag)),
-          ],
-        ),
-      ],
-    );
   }
 }
