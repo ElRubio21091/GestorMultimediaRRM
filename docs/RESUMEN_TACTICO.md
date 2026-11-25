@@ -5,9 +5,10 @@
 
 ## Estado actual
 
-- Último commit subido: `6babe72` — *Marcar con untagged los archivos nuevos importados*. `origin/main` sincronizado (anterior = `0ad7616`).
+- Último commit subido: `d08245e` — *Actualizar resumen táctico con la marca untagged*. `origin/main` sincronizado (anterior = `6babe72`).
 - Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas, reglas automáticas y marca inicial `untagged`.
-- Sin cambios pendientes. Próxima sesión: esperar a que el usuario pida la siguiente mejora.
+- Trabajo actual **sin commitear**: etiquetado múltiple con varias etiquetas a la vez (cada una con su tipo). Sin prueba móvil todavía.
+- Próxima sesión: revisar este bloque con el usuario antes de hacer commit/push.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
 - Regla: **no avanzar de paso sin que el usuario lo pida**; cada paso debe dejar la app funcionando.
@@ -18,7 +19,7 @@
 - Windows 11, Flutter **3.50.0 stable**, Dart 3.14.0, Android SDK 36.
 - Móvil de pruebas: Xiaomi `24095PCADG` (HyperOS/MIUI).
 - Git: rama `main`, remoto `https://github.com/ElRubio21091/GestorMultimediaRRM.git`.
-- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72`.
+- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72` → `d08245e`.
 
 ## Dependencias
 
@@ -67,6 +68,7 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - Las reglas automáticas se aplican **solo en altas manuales** (ficha y lote); no en importaciones ni en imágenes antiguas, y no se deshacen al quitar la etiqueta origen.
 - Borrar una etiqueta desde el gestor es global: la quita del catálogo, de todas las imágenes y de las reglas donde apareciera.
 - Los archivos **nuevos** importados reciben `untagged` (normal); los duplicados conservan sus etiquetas. Al añadir una etiqueta real desaparece `untagged`.
+- En el etiquetado múltiple se pueden acumular varias etiquetas, cada una con su propio tipo, y aplicarlas todas con un solo botón.
 - `aura.jpg` es la portada: asset + icono launcher (cuadrado/redondo) + splash + cabeceras.
 - Miniaturas en `media/thumbs/`, reutilizadas si existen.
 - `video_thumbnail` se descartó: usa `jcenter()`/AGP 4.1.0 y Gradle 9 lo rechaza.
@@ -108,6 +110,13 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - `MediaStorage.importAsset()` añade `untagged` solo cuando `alreadyThere == false`; los duplicados no se tocan.
 - `addTagToMediaWithRules()` quita `untagged` en cuanto se añade una etiqueta distinta (incluidas las etiquetas automáticas de una regla).
 - No se aplica al restaurar copias: cada archivo importado conserva las etiquetas que tenía en el ZIP.
+
+## Etiquetado múltiple con varias etiquetas (sin commitear)
+
+- El panel de selección múltiple ya no aplica al elegir: acumula chips `tipo: etiqueta`, cada uno con su tipo, se pueden quitar con la X y se aplican todos con **Añadir N etiquetas a M archivos** (o el check superior). Al aplicar se cierra el panel y se sale de la selección.
+- `expandTagsWithRules()` (en `lib/models/tag_rule.dart`) genera la secuencia: cada etiqueta escrita con su tipo más los extras de su regla, sin recursión. `addTagsToMediaBatch()` (BD) lo guarda todo en **una sola transacción** y quita `untagged` si se añadió alguna etiqueta real.
+- La ficha individual usa el mismo camino (`addTagToMediaWithRules` delega en el lote), así reglas y limpieza de `untagged` son idénticas en ambos sitios.
+- Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` ✅, **`flutter test` → 8 pruebas ✅**, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
 
 ## Paso 8: copia de seguridad (probado por el usuario)
 

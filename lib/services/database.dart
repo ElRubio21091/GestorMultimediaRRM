@@ -256,6 +256,69 @@ class MediaDatabase {
     });
   }
 
+  /// Añade varias etiquetas ya elegidas (cada una con su tipo) a varios
+  /// archivos en una sola transacción. Cada etiqueta dispara su regla una vez;
+  /// los extras no vuelven a disparar reglas. Si se añade alguna etiqueta
+  /// distinta de `untagged`, se quita esa marca de todos los archivos.
+  Future<void> addTagsToMediaBatch(
+    Iterable<String> mediaIds,
+    Iterable<TagEntry> entries,
+  ) async {
+    final ids = mediaIds.toList();
+    if (ids.isEmpty || entries.isEmpty) return;
+
+    final ruleRows = await _db.query(
+      'tag_rules',
+      columns: ['source_tag', 'extras_json'],
+    );
+    final rules = <String, TagRule>{
+      for (final row in ruleRows)
+        row['source_tag'] as String: TagRule(
+          row['source_tag'] as String,
+          _decodeExtras(row['extras_json'] as String?),
+        ),
+    };
+    final expanded = expandTagsWithRules(entries, rules);
+    if (expanded.isEmpty) return;
+    final hasRealTag = expanded.any((tag) => tag.name != untaggedTag);
+
+    await _db.transaction((txn) async {
+      final tagIds = <int>[];
+      for (final tag in expanded) {
+        final id = await _ensureTagId(txn, tag.name, tag.kind);
+        if (id != null) tagIds.add(id);
+      }
+      if (tagIds.isEmpty) return;
+
+      final untaggedRows = await txn.query(
+        'tags',
+        columns: ['id'],
+        where: 'name = ?',
+        whereArgs: [untaggedTag],
+        limit: 1,
+      );
+      final untaggedId = untaggedRows.isEmpty
+          ? null
+          : untaggedRows.first['id'] as int;
+
+      for (final mediaId in ids) {
+        for (final tagId in tagIds) {
+          await txn.insert('media_tags', {
+            'media_id': mediaId,
+            'tag_id': tagId,
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+        if (hasRealTag && untaggedId != null) {
+          await txn.delete(
+            'media_tags',
+            where: 'media_id = ? AND tag_id = ?',
+            whereArgs: [mediaId, untaggedId],
+          );
+        }
+      }
+    });
+  }
+
   /// Crea una etiqueta suelta desde el gestor, sin asociarla a ningún archivo.
   Future<void> createTag(String rawTag, TagKind kind) async {
     await _db.transaction((txn) => _ensureTagId(txn, rawTag, kind));

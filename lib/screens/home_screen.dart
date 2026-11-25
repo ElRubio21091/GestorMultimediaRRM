@@ -361,9 +361,11 @@ class _HomeScreenState extends State<HomeScreen> {
     return ok == true;
   }
 
-  /// Aplica una etiqueta a todos los seleccionados de una vez.
+  /// Acumula varias etiquetas (cada una con su tipo) y las aplica a todos los
+  /// seleccionados de una sola vez al pulsar el botón.
   Future<void> _openBulkTagSheet() async {
     if (_selectedIds.isEmpty) return;
+    final pending = <TagEntry>[];
     var kind = TagKind.normal;
     await showModalBottomSheet<void>(
       context: context,
@@ -371,6 +373,29 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
+            final theme = Theme.of(sheetContext);
+            final count = _selectedIds.length;
+            final label = pending.length == 1 ? 'etiqueta' : 'etiquetas';
+
+            Future<void> apply() async {
+              if (pending.isEmpty) {
+                if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+                return;
+              }
+              final ids = _selectedIds.toList();
+              final tags = pending.toList();
+              await widget.storage.addTagsToMediaBatch(ids, tags);
+              if (!mounted || !sheetContext.mounted) return;
+              Navigator.of(sheetContext).pop();
+              _exitSelection();
+              await _reloadTags();
+              await _reload();
+              _showMessage(
+                '${tags.length} ${tags.length == 1 ? 'etiqueta añadida' : 'etiquetas añadidas'} a '
+                '${ids.length} ${ids.length == 1 ? 'archivo' : 'archivos'}',
+              );
+            }
+
             return scrollableSheet(
               sheetContext,
               Column(
@@ -381,18 +406,25 @@ class _HomeScreenState extends State<HomeScreen> {
                     children: [
                       Expanded(
                         child: Text(
-                          'Etiquetar ${_selectedIds.length} archivos',
-                          style: Theme.of(sheetContext).textTheme.titleLarge,
+                          'Etiquetar $count ${count == 1 ? 'archivo' : 'archivos'}',
+                          style: theme.textTheme.titleLarge,
                         ),
                       ),
                       IconButton(
                         icon: const Icon(Icons.check),
-                        tooltip: 'Listo',
-                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        tooltip: pending.isEmpty
+                            ? 'Cerrar'
+                            : 'Aplicar y cerrar',
+                        onPressed: apply,
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
+                  Text(
+                    'Tipo de la siguiente etiqueta',
+                    style: theme.textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 6),
                   Wrap(
                     spacing: 6,
                     children: [
@@ -405,25 +437,57 @@ class _HomeScreenState extends State<HomeScreen> {
                         ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  Text('Etiquetas a añadir', style: theme.textTheme.labelLarge),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    children: [
+                      for (final entry in pending)
+                        Chip(
+                          backgroundColor: _tagColor(entry.name)
+                              .withValues(alpha: 0.35),
+                          label: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(_kindIcon(entry.kind), size: 16),
+                              const SizedBox(width: 4),
+                              Text('${entry.kind.label}: ${entry.name}'),
+                            ],
+                          ),
+                          onDeleted: () =>
+                              setSheetState(() => pending.remove(entry)),
+                        ),
+                      if (pending.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'Ninguna todavía',
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 8),
                   TagInput(
-                    suggestions: _allTags,
+                    suggestions: _allTags
+                        .where((tag) => !pending.any((e) => e.name == tag))
+                        .toList(),
                     onPick: (tag) async {
-                      final count = _selectedIds.length;
-                      for (final id in _selectedIds) {
-                        await widget.storage.addTagToMediaWithRules(
-                          id,
-                          tag,
-                          kind,
-                        );
-                      }
-                      if (!mounted || !sheetContext.mounted) return;
-                      Navigator.of(sheetContext).pop();
-                      _exitSelection();
-                      await _reloadTags();
-                      await _reload();
-                      _showMessage('Etiqueta «$tag» añadida a $count archivos');
+                      setSheetState(() => pending.add(TagEntry(tag, kind)));
                     },
+                  ),
+                  const SizedBox(height: 12),
+                  FilledButton.icon(
+                    onPressed: pending.isEmpty ? null : apply,
+                    icon: const Icon(Icons.label_outlined),
+                    label: Text(
+                      pending.isEmpty
+                          ? 'Elige al menos una etiqueta'
+                          : 'Añadir ${pending.length} $label a $count '
+                                '${count == 1 ? 'archivo' : 'archivos'}',
+                    ),
                   ),
                 ],
               ),

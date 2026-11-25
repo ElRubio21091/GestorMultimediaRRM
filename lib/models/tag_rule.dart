@@ -52,3 +52,24 @@ List<TagEntry> extrasFor(TagRule? rule, String rawSource) {
   }
   return result;
 }
+
+/// Secuencia completa a guardar cuando se añaden varias etiquetas a la vez.
+/// Por cada etiqueta escrita se conserva su tipo y se añaden los extras de su
+/// regla. No se deduplica entre etiquetas distintas (la BD ya ignora la
+/// asociación repetida) y no se disparan reglas de los extras: es un solo
+/// nivel. El orden importa porque la primera aparición de una etiqueta decide
+/// su asociación; una aparición posterior con tipo más específico sí puede
+/// promover el tipo del catálogo.
+List<TagEntry> expandTagsWithRules(
+  Iterable<TagEntry> tags,
+  Map<String, TagRule> rules,
+) {
+  final expanded = <TagEntry>[];
+  for (final tag in tags) {
+    final name = tag.name.trim().toLowerCase();
+    if (name.isEmpty) continue;
+    expanded.add(TagEntry(name, tag.kind));
+    expanded.addAll(extrasFor(rules[name], name));
+  }
+  return expanded;
+}

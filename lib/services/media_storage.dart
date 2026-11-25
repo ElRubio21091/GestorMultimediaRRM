@@ -234,19 +234,14 @@ class MediaStorage {
     String mediaId,
     String tag, [
     TagKind kind = TagKind.normal,
-  ]) async {
-    final name = tag.trim().toLowerCase();
-    await _db.addTagToMedia(mediaId, name, kind);
-    final rule = await _db.ruleFor(name);
-    for (final extra in extrasFor(rule, name)) {
-      await _db.addTagToMedia(mediaId, extra.name, extra.kind);
-    }
-    // En cuanto tiene una etiqueta real (incluso una añadida por una regla),
-    // deja de estar sin etiquetar. Añadir el propio untagged no lo quita.
-    if (name != untaggedTag) {
-      await _db.removeTagFromMedia(mediaId, untaggedTag);
-    }
-  }
+  ]) => addTagsToMediaBatch([mediaId], [TagEntry(tag, kind)]);
+
+  /// Varias etiquetas con su propio tipo para varios archivos de una vez.
+  /// Es el camino que usa el etiquetado múltiple.
+  Future<void> addTagsToMediaBatch(
+    Iterable<String> mediaIds,
+    Iterable<TagEntry> entries,
+  ) => _db.addTagsToMediaBatch(mediaIds, entries);
 
   Future<void> close() => _db.close();
 

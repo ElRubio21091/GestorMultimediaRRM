@@ -103,6 +103,7 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - No hay límite fijo de etiquetas; el buscador y el recorte de sugerencias de `TagInput` evitan que un catálogo grande haga la interfaz pesada.
 - Pruebas headless en `test/tag_rule_test.dart` (`flutter test`), útiles sin móvil.
 - Marca inicial: todo archivo **nuevo** importado recibe `untagged` (normal); los duplicados conservan sus etiquetas. Al añadir cualquier etiqueta real (o una automática) se quita `untagged`. No se aplica al restaurar copias.
+- Etiquetado múltiple: se pueden elegir varias etiquetas con su propio tipo antes de aplicarlas. `expandTagsWithRules()` + `addTagsToMediaBatch()` aplican todas las etiquetas y sus reglas en una sola transacción; la ficha individual usa el mismo camino.
 
 ## Seguridad del móvil de pruebas
 

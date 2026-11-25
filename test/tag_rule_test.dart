@@ -49,6 +49,65 @@ void main() {
     });
   });
 
+  group('expandTagsWithRules', () {
+    test('conserva el tipo de cada etiqueta y añade sus extras en orden', () {
+      const rules = <String, TagRule>{
+        'vaporeon': TagRule('vaporeon', [
+          TagEntry('pokemon', TagKind.franchise),
+          TagEntry('eeveelution'),
+        ]),
+        'pokemon': TagRule('pokemon', [
+          TagEntry('vaporeon', TagKind.character),
+        ]),
+      };
+
+      final expanded = expandTagsWithRules(const [
+        TagEntry('VAPOREON', TagKind.character),
+      ], rules);
+
+      expect(expanded.map((e) => e.name), [
+        'vaporeon',
+        'pokemon',
+        'eeveelution',
+      ]);
+      expect(expanded.map((e) => e.kind), [
+        TagKind.character,
+        TagKind.franchise,
+        TagKind.normal,
+      ]);
+    });
+
+    test('varias etiquetas escritas se expanden una por una sin cascada', () {
+      const rules = <String, TagRule>{
+        'vaporeon': TagRule('vaporeon', [
+          TagEntry('pokemon', TagKind.franchise),
+        ]),
+        'pokemon': TagRule('pokemon', [TagEntry('eeveelution')]),
+      };
+
+      final expanded = expandTagsWithRules(const [
+        TagEntry('vaporeon', TagKind.character),
+        TagEntry('eeveelution', TagKind.normal),
+      ], rules);
+
+      expect(expanded.map((e) => e.name), [
+        'vaporeon',
+        'pokemon',
+        'eeveelution',
+      ]);
+    });
+
+    test('sin reglas devuelve solo las etiquetas escritas', () {
+      final expanded = expandTagsWithRules(const [
+        TagEntry('uno', TagKind.normal),
+        TagEntry('dos', TagKind.franchise),
+      ], const <String, TagRule>{});
+
+      expect(expanded.map((e) => e.name), ['uno', 'dos']);
+      expect(expanded.last.kind, TagKind.franchise);
+    });
+  });
+
   group('TagRule JSON', () {
     test('round-trip conserva nombres y tipos', () {
       const rule = TagRule('vaporeon', [
