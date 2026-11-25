@@ -102,6 +102,7 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - `extrasFor()` evita el origen, duplicados y la recursión. Ejemplo: `vaporeon` → `pokemon` (franquicia) + `eeveelution` (normal).
 - No hay límite fijo de etiquetas; el buscador y el recorte de sugerencias de `TagInput` evitan que un catálogo grande haga la interfaz pesada.
 - Pruebas headless en `test/tag_rule_test.dart` (`flutter test`), útiles sin móvil.
+- Marca inicial: todo archivo **nuevo** importado recibe `untagged` (normal); los duplicados conservan sus etiquetas. Al añadir cualquier etiqueta real (o una automática) se quita `untagged`. No se aplica al restaurar copias.
 
 ## Seguridad del móvil de pruebas
 

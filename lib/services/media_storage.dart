@@ -235,10 +235,16 @@ class MediaStorage {
     String tag, [
     TagKind kind = TagKind.normal,
   ]) async {
-    await _db.addTagToMedia(mediaId, tag, kind);
-    final rule = await _db.ruleFor(tag);
-    for (final extra in extrasFor(rule, tag)) {
+    final name = tag.trim().toLowerCase();
+    await _db.addTagToMedia(mediaId, name, kind);
+    final rule = await _db.ruleFor(name);
+    for (final extra in extrasFor(rule, name)) {
       await _db.addTagToMedia(mediaId, extra.name, extra.kind);
+    }
+    // En cuanto tiene una etiqueta real (incluso una añadida por una regla),
+    // deja de estar sin etiquetar. Añadir el propio untagged no lo quita.
+    if (name != untaggedTag) {
+      await _db.removeTagFromMedia(mediaId, untaggedTag);
     }
   }
 
@@ -298,6 +304,12 @@ class MediaStorage {
         size: await dest.length(),
         thumbnailPath: thumbnailPath,
       );
+
+      // Solo los archivos nuevos empiezan marcados como untagged. Si el tag
+      // no existiera, addTagToMedia lo crea como normal sin borrar su tipo.
+      if (!alreadyThere) {
+        await _db.addTagToMedia(sourceHash, untaggedTag, TagKind.normal);
+      }
 
       return ImportResult.ok(asset.id, duplicate: alreadyThere);
     } catch (e) {

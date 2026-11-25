@@ -1,3 +1,6 @@
+/// Etiqueta inicial que se pone a todo archivo recién importado.
+const untaggedTag = 'untagged';
+
 /// Tipos de contenido que guarda la app.
 enum MediaType { image, video, gif }
 

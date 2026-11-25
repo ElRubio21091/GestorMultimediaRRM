@@ -5,9 +5,9 @@
 
 ## Estado actual
 
-- Último commit subido: `3512e0a` — *Gestor de etiquetas: búsqueda, borrado global y reglas automáticas*. `origin/main` sincronizado (anterior = `b9f4e54`).
+- Último commit subido: `0ad7616` — *Actualizar resumen táctico con el gestor de etiquetas*. `origin/main` sincronizado (anterior = `3512e0a`).
 - Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas y reglas automáticas.
-- Sin cambios pendientes. Próxima sesión: esperar a que el usuario pida la siguiente mejora.
+- Trabajo actual **sin commitear**: marcar automáticamente con `untagged` los archivos recién importados y quitar esa marca al añadir una etiqueta real. Sin prueba móvil.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
 - Regla: **no avanzar de paso sin que el usuario lo pida**; cada paso debe dejar la app funcionando.
@@ -66,6 +66,7 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - `tags.kind` = `normal`/`franchise`/`character`; **ningún tipo es obligatorio**. «Serie» = Franquicia (no hay tipo nuevo).
 - Las reglas automáticas se aplican **solo en altas manuales** (ficha y lote); no en importaciones ni en imágenes antiguas, y no se deshacen al quitar la etiqueta origen.
 - Borrar una etiqueta desde el gestor es global: la quita del catálogo, de todas las imágenes y de las reglas donde apareciera.
+- Los archivos **nuevos** importados reciben `untagged` (normal); los duplicados conservan sus etiquetas. Al añadir una etiqueta real desaparece `untagged`.
 - `aura.jpg` es la portada: asset + icono launcher (cuadrado/redondo) + splash + cabeceras.
 - Miniaturas en `media/thumbs/`, reutilizadas si existen.
 - `video_thumbnail` se descartó: usa `jcenter()`/AGP 4.1.0 y Gradle 9 lo rechaza.
@@ -100,6 +101,13 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - Copias **formato 4**: `manifest.json` incluye `rules`; se siguen aceptando v1-v3.
 - Widgets compartidos: `scrollableSheet()` y `TagInput` (con sugerencias recortadas a 30).
 - Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` ✅, **`flutter test` → 5 pruebas ✅**, `flutter build apk --debug` ✅.
+
+## Marca inicial `untagged` (sin commitear)
+
+- Constante `untaggedTag` en `lib/models/media_item.dart`.
+- `MediaStorage.importAsset()` añade `untagged` solo cuando `alreadyThere == false`; los duplicados no se tocan.
+- `addTagToMediaWithRules()` quita `untagged` en cuanto se añade una etiqueta distinta (incluidas las etiquetas automáticas de una regla).
+- No se aplica al restaurar copias: cada archivo importado conserva las etiquetas que tenía en el ZIP.
 
 ## Paso 8: copia de seguridad (probado por el usuario)
 
