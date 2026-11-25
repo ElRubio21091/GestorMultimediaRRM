@@ -5,9 +5,9 @@
 
 ## Estado actual
 
-- Último commit subido: `20e0ec6` — *Portada aura.jpg y etiquetas por franquicia/personaje*. `origin/main` sincronizado (paso 8 = `664f0b0`).
-- Pasos **1 a 8 completados y probados por el usuario en el móvil**; portada, etiquetas tipadas y arreglo de paneles también probados.
-- Trabajo actual **sin commitear**: papelera, selección múltiple, exportar a galería del sistema y paginación incremental.
+- Último commit subido: `edac69d` — *Papelera, selección múltiple, paginación y quitar etiquetas*. `origin/main` sincronizado (anterior = `20e0ec6`).
+- Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación y quitar etiquetas.
+- Sin cambios pendientes. Próxima sesión: esperar a que el usuario pida el siguiente paso.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
 - Regla: **no avanzar de paso sin que el usuario lo pida**; cada paso debe dejar la app funcionando.
@@ -18,7 +18,7 @@
 - Windows 11, Flutter **3.50.0 stable**, Dart 3.14.0, Android SDK 36.
 - Móvil de pruebas: Xiaomi `24095PCADG` (HyperOS/MIUI).
 - Git: rama `main`, remoto `https://github.com/ElRubio21091/GestorMultimediaRRM.git`.
-- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6`.
+- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d`.
 
 ## Dependencias
 
@@ -74,14 +74,14 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - Arreglo de UI: `_scrollableSheet()` envuelve los dos paneles en `SafeArea(top: false)` + `SingleChildScrollView`, con padding de teclado (`viewInsets`) y de barra de navegación. Así no sale *bottom overflowed by 88 px* al crear tags y los 3 botones de Android no tapan *Listo*. Además hay un **check** arriba en Filtros y en la ficha para cerrar sin depender del botón inferior.
 - El backup pasó a **formato 2** (`{name, kind}`) y ahora a **formato 3** (`deletedAt` por archivo); acepta copias v1 y v2.
 
-## Papelera, selección múltiple y paginación (sin commitear)
+## Papelera, selección múltiple y paginación (probado y subido)
 
 - **Papelera**: `media.deleted_at`; `loadAll()` solo activos, `loadTrashed()` para la papelera. Mover/restaurar solo cambia la BD (archivos intactos). *Eliminar definitivamente* Borra fila, archivo y miniatura. Ajustes → Papelera.
 - **Selección múltiple**: botón en la AppBar o pulsación larga; barra inferior con *Etiquetar*, *Papelera* y *A galería*. Etiquetar aplica tipo + tag a todos los seleccionados.
 - **Exportar**: `PhotoManager.editor.saveImageWithPath` / `saveVideo` con permiso bajo demanda; es copia, la app conserva su archivo privado. Aviso previo porque el contenido deja de ser privado.
 - **Paginación**: `limit: 80` con keyset `(date, id)` en vez de `OFFSET`; `ScrollController` carga más al acercarse al final y el visor pide la página siguiente con `onNearEnd`. Los filtros reinician la paginación.
 - Arreglo posterior: en la ficha, el `GestureDetector` envolvía todo el `Chip` y la X abría el diálogo de tipo en vez de borrar. Ahora solo el texto (icono + nombre) cambia el tipo y la X borra. El visor también permite quitar etiquetas con su X (ocultándolas en la sesión y borrándolas de la BD).
-- Verificado: `dart format lib`, `flutter analyze` (sin avisos) y `flutter build apk --debug` (solo el aviso KGP conocido). Pendiente de prueba en móvil este último arreglo.
+- Verificado: `dart format lib`, `flutter analyze` (sin avisos) y `flutter build apk --debug` (solo el aviso KGP conocido). Todo probado por el usuario en móvil.
 
 ## Paso 8: copia de seguridad (probado por el usuario)
 
