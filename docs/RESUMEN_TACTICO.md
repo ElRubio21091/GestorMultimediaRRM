@@ -5,10 +5,9 @@
 
 ## Estado actual
 
-- Último commit subido: `d08245e` — *Actualizar resumen táctico con la marca untagged*. `origin/main` sincronizado (anterior = `6babe72`).
-- Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas, reglas automáticas y marca inicial `untagged`.
-- Trabajo actual **sin commitear**: etiquetado múltiple con varias etiquetas a la vez (cada una con su tipo). Sin prueba móvil todavía.
-- Próxima sesión: revisar este bloque con el usuario antes de hacer commit/push.
+- Último commit subido: `390dcc3` — *Etiquetado múltiple con varias etiquetas y sus tipos*. `origin/main` sincronizado (anterior = `d08245e`).
+- Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas, reglas automáticas, marca inicial `untagged` y etiquetado múltiple con varias etiquetas.
+- Sin cambios pendientes. Próxima sesión: esperar a que el usuario pida la siguiente mejora.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
 - Regla: **no avanzar de paso sin que el usuario lo pida**; cada paso debe dejar la app funcionando.
@@ -19,7 +18,7 @@
 - Windows 11, Flutter **3.50.0 stable**, Dart 3.14.0, Android SDK 36.
 - Móvil de pruebas: Xiaomi `24095PCADG` (HyperOS/MIUI).
 - Git: rama `main`, remoto `https://github.com/ElRubio21091/GestorMultimediaRRM.git`.
-- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72` → `d08245e`.
+- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72` → `d08245e` → `390dcc3`.
 
 ## Dependencias
 
@@ -111,7 +110,7 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - `addTagToMediaWithRules()` quita `untagged` en cuanto se añade una etiqueta distinta (incluidas las etiquetas automáticas de una regla).
 - No se aplica al restaurar copias: cada archivo importado conserva las etiquetas que tenía en el ZIP.
 
-## Etiquetado múltiple con varias etiquetas (sin commitear)
+## Etiquetado múltiple con varias etiquetas (probado y subido)
 
 - El panel de selección múltiple ya no aplica al elegir: acumula chips `tipo: etiqueta`, cada uno con su tipo, se pueden quitar con la X y se aplican todos con **Añadir N etiquetas a M archivos** (o el check superior). Al aplicar se cierra el panel y se sale de la selección.
 - `expandTagsWithRules()` (en `lib/models/tag_rule.dart`) genera la secuencia: cada etiqueta escrita con su tipo más los extras de su regla, sin recursión. `addTagsToMediaBatch()` (BD) lo guarda todo en **una sola transacción** y quita `untagged` si se añadió alguna etiqueta real.
