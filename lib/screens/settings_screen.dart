@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../services/auth_service.dart';
 import '../services/media_storage.dart';
 import 'backup_screen.dart';
+import 'trash_screen.dart';
 
 /// Ajustes de seguridad: bloqueo con PIN, copias y bloqueo manual.
 class SettingsScreen extends StatefulWidget {
@@ -119,6 +120,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     onTap: () => _setPin(changing: true),
                   ),
                 const Divider(),
+                ListTile(
+                  leading: const Icon(Icons.delete_outline),
+                  title: const Text('Papelera'),
+                  subtitle: const Text(
+                    'Restaurar o borrar definitivamente lo eliminado.',
+                  ),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => TrashScreen(storage: widget.storage),
+                    ),
+                  ),
+                ),
                 ListTile(
                   leading: const Icon(Icons.backup_outlined),
                   title: const Text('Copia de seguridad'),

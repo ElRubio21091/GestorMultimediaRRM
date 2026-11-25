@@ -23,6 +23,8 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
   bool _ready = false;
   bool _pinConfigured = false;
   bool _locked = false;
+  int _mediaRevision =
+      0; // cambia al volver de Ajustes para recargar la galería
 
   @override
   void initState() {
@@ -81,7 +83,12 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (mounted) await _refresh();
+    if (mounted) {
+      await _refresh();
+      // La papelera puede haber cambiado: se recrea HomeScreen para que
+      // vuelva a consultar la primera página.
+      setState(() => _mediaRevision++);
+    }
   }
 
   @override
@@ -99,6 +106,10 @@ class _AppGateState extends State<AppGate> with WidgetsBindingObserver {
       );
     }
 
-    return HomeScreen(storage: widget.storage, onOpenSettings: _openSettings);
+    return HomeScreen(
+      key: ValueKey<int>(_mediaRevision),
+      storage: widget.storage,
+      onOpenSettings: _openSettings,
+    );
   }
 }

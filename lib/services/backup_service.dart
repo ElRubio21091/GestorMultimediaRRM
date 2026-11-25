@@ -18,8 +18,8 @@ class BackupService {
 
   final MediaStorage _storage;
 
-  static const formatVersion = 2; // v2 guarda el tipo de cada etiqueta
-  static const minSupportedFormat = 1; // las copias v1 también se importan
+  static const formatVersion = 3; // v3 guarda también deletedAt (papelera)
+  static const minSupportedFormat = 1; // las copias v1 y v2 también se importan
   static const manifestName = 'manifest.json';
   static const backupFolder = 'backups';
 
@@ -40,7 +40,12 @@ class BackupService {
     final suffix = encrypted ? '_cifrada' : '';
     final zipFile = File(p.join(dir.path, 'copia_${_stamp()}$suffix.zip'));
 
-    final items = await _storage.loadAll();
+    // Se exporta todo lo que sigue en disco: galería y papelera (los archivos
+    // en papelera conservan su deletedAt y vuelven a ella al restaurar).
+    final items = <MediaItem>[
+      ...await _storage.loadAll(),
+      ...await _storage.loadTrashed(),
+    ];
     final manifest = <String, Object?>{
       'format': formatVersion,
       'createdAt': DateTime.now().millisecondsSinceEpoch,
@@ -54,6 +59,7 @@ class BackupService {
             'date': item.date.millisecondsSinceEpoch,
             'size': item.size,
             'thumbnailPath': item.thumbnailPath,
+            'deletedAt': item.deletedAt?.millisecondsSinceEpoch,
             'tags': [
               for (final tag in item.tags)
                 TagEntry(tag, item.tagKinds[tag] ?? TagKind.normal).toJson(),
@@ -208,6 +214,9 @@ class BackupService {
             size: raw['size'] as int? ?? await dest.length(),
             thumbnailPath: validThumbPath,
             tags: tags,
+            deletedAt: raw['deletedAt'] == null
+                ? null
+                : DateTime.fromMillisecondsSinceEpoch(raw['deletedAt'] as int),
           );
         } catch (e) {
           errors.add('$e');

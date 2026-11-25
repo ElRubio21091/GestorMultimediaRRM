@@ -3,6 +3,9 @@ import 'package:sqflite/sqflite.dart';
 
 import '../models/media_item.dart';
 
+/// Qué conjunto de archivos se consulta: galería o papelera.
+enum MediaTrashFilter { active, trashed }
+
 /// Base de datos local de la app.
 ///
 /// Tablas:
@@ -15,8 +18,8 @@ class MediaDatabase {
   final Database _db;
 
   static const dbName = 'gestor_multimedia.db';
-  // v2 añade tags.kind para distinguir franquicias y personajes.
-  static const dbVersion = 2;
+  // v2 añade tags.kind; v3 añade media.deleted_at para la papelera.
+  static const dbVersion = 3;
 
   static Future<MediaDatabase> open() async {
     final dbPath = p.join(await getDatabasesPath(), dbName);
@@ -34,6 +37,12 @@ class MediaDatabase {
             "ALTER TABLE tags ADD COLUMN kind TEXT NOT NULL DEFAULT 'normal'",
           );
         }
+        if (oldVersion < 3) {
+          await db.execute('ALTER TABLE media ADD COLUMN deleted_at INTEGER');
+          await db.execute(
+            'CREATE INDEX media_trash_idx ON media(deleted_at, date DESC)',
+          );
+        }
       },
     );
     return MediaDatabase._(db);
@@ -48,10 +57,14 @@ class MediaDatabase {
         date INTEGER NOT NULL,
         hash TEXT NOT NULL,
         size INTEGER NOT NULL,
-        thumbnail_path TEXT
+        thumbnail_path TEXT,
+        deleted_at INTEGER
       )
     ''');
     await db.execute('CREATE INDEX media_date_idx ON media(date DESC)');
+    await db.execute(
+      'CREATE INDEX media_trash_idx ON media(deleted_at, date DESC)',
+    );
 
     await db.execute('''
       CREATE TABLE tags (
@@ -81,10 +94,19 @@ class MediaDatabase {
     DateTime? since,
     Set<String> includeTags = const <String>{},
     Set<String> excludeTags = const <String>{},
+    MediaTrashFilter trash = MediaTrashFilter.active,
+    int? limit,
+    DateTime? beforeDate,
+    String? beforeId,
   }) async {
     final conditions = <String>[];
     final args = <Object?>[];
 
+    conditions.add(
+      trash == MediaTrashFilter.active
+          ? 'deleted_at IS NULL'
+          : 'deleted_at IS NOT NULL',
+    );
     if (type != null) {
       conditions.add('type = ?');
       args.add(type.name);
@@ -92,6 +114,19 @@ class MediaDatabase {
     if (since != null) {
       conditions.add('date >= ?');
       args.add(since.millisecondsSinceEpoch);
+    }
+    if (beforeDate != null) {
+      // Keyset (date, id): estable incluso si se borra o añade contenido.
+      if (beforeId != null) {
+        conditions.add('(date < ? OR (date = ? AND id < ?))');
+        args
+          ..add(beforeDate.millisecondsSinceEpoch)
+          ..add(beforeDate.millisecondsSinceEpoch)
+          ..add(beforeId);
+      } else {
+        conditions.add('date < ?');
+        args.add(beforeDate.millisecondsSinceEpoch);
+      }
     }
 
     const containsTag =
@@ -110,12 +145,14 @@ class MediaDatabase {
 
     final rows = await _db.query(
       'media',
-      where: conditions.isEmpty ? null : conditions.join(' AND '),
-      whereArgs: conditions.isEmpty ? null : args,
-      orderBy: 'date DESC',
+      where: conditions.join(' AND '),
+      whereArgs: args,
+      orderBy: 'date DESC, id DESC',
+      limit: limit,
     );
 
-    final tagsByMedia = await _loadTagsByMedia();
+    final ids = rows.map((row) => row['id'] as String).toSet();
+    final tagsByMedia = await _loadTagsByMedia(ids);
     final kindsByTag = await _loadTagKinds();
 
     return rows
@@ -127,6 +164,43 @@ class MediaDatabase {
           ),
         )
         .toList(growable: false);
+  }
+
+  /// Página de la papelera (mismo orden y filtros que la galería).
+  Future<List<MediaItem>> loadTrashed({int? limit}) =>
+      loadAll(trash: MediaTrashFilter.trashed, limit: limit);
+
+  /// Mueve a la papelera (o la devuelve) sin tocar los archivos en disco.
+  Future<void> setTrashed(List<String> ids, {required bool trashed}) async {
+    if (ids.isEmpty) return;
+    final value = trashed ? DateTime.now().millisecondsSinceEpoch : null;
+    for (final chunk in _chunks(ids)) {
+      final marks = List.filled(chunk.length, '?').join(', ');
+      await _db.update(
+        'media',
+        {'deleted_at': value},
+        where: 'id IN ($marks)',
+        whereArgs: chunk,
+      );
+    }
+  }
+
+  /// Borra definitivamente filas y etiquetas; los archivos se borran después
+  /// desde MediaStorage (la BD no sabe resolver rutas).
+  Future<void> removePermanently(List<String> ids) async {
+    if (ids.isEmpty) return;
+    for (final chunk in _chunks(ids)) {
+      final marks = List.filled(chunk.length, '?').join(', ');
+      await _db.delete('media', where: 'id IN ($marks)', whereArgs: chunk);
+    }
+  }
+
+  static Iterable<List<String>> _chunks(List<String> ids) sync* {
+    const size = 400; // por debajo del límite de variables de SQLite
+    for (var i = 0; i < ids.length; i += size) {
+      final end = i + size < ids.length ? i + size : ids.length;
+      yield ids.sublist(i, end);
+    }
   }
 
   /// Etiquetas existentes, opcionalmente de un tipo concreto.
@@ -246,6 +320,8 @@ class MediaDatabase {
     required DateTime date,
     required int size,
     String? thumbnailPath,
+    DateTime? deletedAt,
+    bool setDeletedAt = false,
   }) async {
     final row = <String, Object?>{
       'id': hash,
@@ -258,6 +334,11 @@ class MediaDatabase {
     // No sobrescribimos una miniatura ya guardada si ahora no se pudo generar.
     if (thumbnailPath != null) {
       row['thumbnail_path'] = thumbnailPath;
+    }
+    // Solo lo escribe quien restaura una copia o mueve a la papelera; una
+    // reimportación normal no debe sacar un archivo de la papelera.
+    if (setDeletedAt) {
+      row['deleted_at'] = deletedAt?.millisecondsSinceEpoch;
     }
 
     final existing = await _db.query(
@@ -277,17 +358,23 @@ class MediaDatabase {
 
   Future<void> close() => _db.close();
 
-  Future<Map<String, List<String>>> _loadTagsByMedia() async {
-    final rows = await _db.rawQuery('''
-      SELECT mt.media_id AS media_id, t.name AS tag_name
-      FROM media_tags mt
-      JOIN tags t ON t.id = mt.tag_id
-      ORDER BY t.name COLLATE NOCASE
-    ''');
+  Future<Map<String, List<String>>> _loadTagsByMedia(Set<String> ids) async {
     final result = <String, List<String>>{};
-    for (final row in rows) {
-      final id = row['media_id'] as String;
-      result.putIfAbsent(id, () => <String>[]).add(row['tag_name'] as String);
+    // Se consulta por bloques para no superar el límite de variables de SQLite
+    // cuando se exporta toda la biblioteca o se vacía la papelera.
+    for (final chunk in _chunks(ids.toList())) {
+      final marks = List.filled(chunk.length, '?').join(', ');
+      final rows = await _db.rawQuery('''
+        SELECT mt.media_id AS media_id, t.name AS tag_name
+        FROM media_tags mt
+        JOIN tags t ON t.id = mt.tag_id
+        WHERE mt.media_id IN ($marks)
+        ORDER BY t.name COLLATE NOCASE
+      ''', chunk);
+      for (final row in rows) {
+        final id = row['media_id'] as String;
+        result.putIfAbsent(id, () => <String>[]).add(row['tag_name'] as String);
+      }
     }
     return result;
   }
@@ -323,6 +410,9 @@ class MediaDatabase {
         for (final tag in tagsForRow) tag: kindsByTag[tag] ?? TagKind.normal,
       },
       thumbnailPath: row['thumbnail_path'] as String?,
+      deletedAt: row['deleted_at'] == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(row['deleted_at'] as int),
     );
   }
 

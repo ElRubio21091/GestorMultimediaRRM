@@ -51,6 +51,8 @@ class MediaItem {
   final String hash;
   final int size; // bytes
   final String? thumbnailPath; // ruta relativa dentro de media/thumbs/
+  final DateTime?
+  deletedAt; // null = visible; si tiene fecha está en la papelera
 
   const MediaItem({
     required this.id,
@@ -62,6 +64,7 @@ class MediaItem {
     String? hash,
     this.size = 0,
     this.thumbnailPath,
+    this.deletedAt,
   }) : hash = hash ?? id;
 }
 

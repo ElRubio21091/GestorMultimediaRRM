@@ -64,7 +64,7 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 
 ## Copias de seguridad (paso 8)
 
-- ZIP en `getApplicationDocumentsDirectory()/backups/`, con `manifest.json` (formato 2, fecha, archivos, tipos, etiquetas con su tipo y miniaturas; se aceptan copias v1).
+- ZIP en `getApplicationDocumentsDirectory()/backups/`, con `manifest.json` (formato 3, fecha, archivos, tipos, etiquetas con su tipo, `deletedAt` y miniaturas; se aceptan copias v1 y v2).
 - `ZipFileEncoder` con `streamed: true`: cada archivo se escribe de uno en uno desde `InputFileStream`, sin cargar todo en memoria.
 - Contraseña opcional: `archive` deriva la clave y cifra las entradas con AES-256; el nombre lleva el sufijo `_cifrada`.
 - Importar: se valida el manifest, se comprueba el SHA-256 de cada archivo antes de aceptarlo y se **fusiona** con la BD actual (`upsertMedia` + etiquetas). Nada se borra.
@@ -85,8 +85,12 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - En la ficha de cada imagen se elige el tipo con el que se crean las etiquetas nuevas; tocar una etiqueta existente cambia su tipo (afecta a todas las imágenes que la usan).
 - Los chips muestran el tipo y un color: morado = franquicia, verde = personaje, gris = normal.
 - En Filtros hay un selector de franquicia y **Elegir personaje al azar**: consulta los personajes que comparten imagen con esa franquicia, elige uno con `Random` y deja la galería filtrada por franquicia + personaje.
-- La copia de seguridad usa formato 2 y guarda `{name, kind}` por etiqueta; sigue aceptando copias antiguas de formato 1 (solo nombres → normales).
+- La copia de seguridad usa formato 3 (añade `deletedAt` y exporta también la papelera); sigue aceptando copias v1 y v2.
+- Papelera en `media.deleted_at` (BD v3): mover/restaurar solo cambia la BD; *eliminar definitivamente* borra archivo, miniatura y fila. Accesible desde Ajustes.
+- Selección múltiple en la galería (AppBar o pulsación larga) con acciones: etiquetar en lote, mover a papelera y copiar a la galería del sistema (`photo_manager`, con aviso y permiso bajo demanda).
+- Paginación incremental de 80 en 80 por keyset `(date, id)`; se dispara al llegar al final de la cuadrícula y también desde el visor (`onNearEnd`). Los filtros reinician la paginación.
 - Los paneles de Filtros y de ficha usan `_scrollableSheet()`: `SafeArea` + `SingleChildScrollView` con padding para el teclado y la barra de navegación de Android. Hay un check arriba para cerrarlos sin llegar al botón inferior.
+- Quitar etiquetas: en la ficha, solo el texto del chip cambia el tipo; la X borra la asociación. En el visor, cada chip lleva X y oculta la etiqueta borrada durante esa sesión.
 
 ## Seguridad del móvil de pruebas
 

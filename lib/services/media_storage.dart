@@ -68,6 +68,7 @@ class MediaStorage {
     required int size,
     String? thumbnailPath,
     List<TagEntry> tags = const <TagEntry>[],
+    DateTime? deletedAt,
   }) async {
     await _db.upsertMedia(
       hash: hash,
@@ -76,6 +77,8 @@ class MediaStorage {
       date: date,
       size: size,
       thumbnailPath: thumbnailPath,
+      deletedAt: deletedAt,
+      setDeletedAt: true,
     );
     for (final tag in tags) {
       await _db.addTagToMedia(hash, tag.name, tag.kind);
@@ -140,12 +143,50 @@ class MediaStorage {
     DateTime? since,
     Set<String> includeTags = const <String>{},
     Set<String> excludeTags = const <String>{},
+    MediaTrashFilter trash = MediaTrashFilter.active,
+    int? limit,
+    DateTime? beforeDate,
+    String? beforeId,
   }) => _db.loadAll(
     type: type,
     since: since,
     includeTags: includeTags,
     excludeTags: excludeTags,
+    trash: trash,
+    limit: limit,
+    beforeDate: beforeDate,
+    beforeId: beforeId,
   );
+
+  /// Elementos de la papelera, para la pantalla de restauración.
+  Future<List<MediaItem>> loadTrashed() => _db.loadTrashed();
+
+  /// Mueve a la papelera o lo devuelve; no toca los archivos en disco.
+  Future<void> setTrashed(List<String> ids, {required bool trashed}) =>
+      _db.setTrashed(ids, trashed: trashed);
+
+  /// Borra definitivamente: primero la BD y luego archivo + miniatura.
+  Future<void> deletePermanently(List<String> ids) async {
+    if (ids.isEmpty) return;
+    final all = await _db.loadAll(trash: MediaTrashFilter.trashed, limit: null);
+    final wanted = ids.toSet();
+    final victims = all.where((item) => wanted.contains(item.id)).toList();
+    await _db.removePermanently(ids);
+    for (final item in victims) {
+      for (final relative in [
+        item.relativePath,
+        if (item.thumbnailPath != null) item.thumbnailPath!,
+      ]) {
+        if (!relative.startsWith('media/') || relative.contains('..')) {
+          continue;
+        }
+        try {
+          final file = resolve(relative);
+          if (await file.exists()) await file.delete();
+        } catch (_) {}
+      }
+    }
+  }
 
   Future<List<String>> loadAllTags({TagKind? kind}) =>
       _db.loadAllTags(kind: kind);

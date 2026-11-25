@@ -11,11 +11,15 @@ class ViewerScreen extends StatefulWidget {
     required this.storage,
     required this.items,
     required this.initialIndex,
+    this.onNearEnd,
   });
 
   final MediaStorage storage;
   final List<MediaItem> items;
   final int initialIndex;
+
+  /// Se llama al acercarse al último elemento cargado para pedir más páginas.
+  final Future<void> Function()? onNearEnd;
 
   @override
   State<ViewerScreen> createState() => _ViewerScreenState();
@@ -27,6 +31,13 @@ class _ViewerScreenState extends State<ViewerScreen> {
   VideoPlayerController? _videoController;
   String? _videoError;
   bool _controlsVisible = true;
+
+  // Etiquetas quitadas durante esta sesión del visor. No se guarda en el
+  // MediaItem compartido con la galería para no alterar la lista mientras se
+  // está paginando; solo se ocultan aquí y ya están borradas de la BD.
+  final Set<String> _removedTagKeys = <String>{};
+
+  String _tagKey(MediaItem item, String tag) => '${item.id}\x1f$tag';
 
   MediaItem get current => widget.items[_index];
 
@@ -79,6 +90,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
       _controlsVisible = true;
     });
     _prepareVideo();
+    if (widget.onNearEnd != null && index >= widget.items.length - 3) {
+      widget.onNearEnd!();
+    }
   }
 
   void _toggleControls() {
@@ -282,23 +296,33 @@ class _ViewerScreenState extends State<ViewerScreen> {
                   style: TextStyle(color: Colors.white70, fontSize: 12),
                 ),
               ),
-            if (current.tags.isNotEmpty) ...[
+            if (current.tags.any(
+              (t) => !_removedTagKeys.contains(_tagKey(current, t)),
+            )) ...[
               const SizedBox(height: 4),
               Wrap(
                 spacing: 6,
                 children: [
                   for (final tag in current.tags)
-                    Chip(
-                      label: Text(
-                        '${(current.tagKinds[tag] ?? TagKind.normal).label}: $tag',
+                    if (!_removedTagKeys.contains(_tagKey(current, tag)))
+                      Chip(
+                        label: Text(
+                          '${(current.tagKinds[tag] ?? TagKind.normal).label}: $tag',
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        side: BorderSide.none,
+                        backgroundColor: _kindColor(
+                          current.tagKinds[tag] ?? TagKind.normal,
+                        ),
+                        labelStyle: const TextStyle(color: Colors.white),
+                        onDeleted: () async {
+                          final item = current;
+                          final key = _tagKey(item, tag);
+                          await widget.storage.removeTagFromMedia(item.id, tag);
+                          if (!mounted) return;
+                          setState(() => _removedTagKeys.add(key));
+                        },
                       ),
-                      visualDensity: VisualDensity.compact,
-                      side: BorderSide.none,
-                      backgroundColor: _kindColor(
-                        current.tagKinds[tag] ?? TagKind.normal,
-                      ),
-                      labelStyle: const TextStyle(color: Colors.white),
-                    ),
                 ],
               ),
             ],

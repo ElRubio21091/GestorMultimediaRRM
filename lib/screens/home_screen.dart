@@ -39,6 +39,16 @@ class _HomeScreenState extends State<HomeScreen> {
   TagKind _newTagKind = TagKind.normal;
   bool _loading = true;
 
+  // Paginación incremental (keyset por fecha + id).
+  static const _pageSize = 80;
+  final _scrollController = ScrollController();
+  bool _loadingMore = false;
+  bool _hasMore = false;
+
+  // Selección múltiple.
+  bool _selecting = false;
+  final Set<String> _selectedIds = <String>{};
+
   // Filtros activos.
   MediaType? _typeFilter;
   DateFilter _dateFilter = DateFilter.all;
@@ -59,25 +69,63 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _scrollController.addListener(() {
+      if (_scrollController.position.extentAfter < 700) _loadMore();
+    });
     _reload();
   }
 
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  /// Primera página. Se usa al arrancar y cada vez que cambian los filtros.
   Future<void> _reload() async {
     final items = await widget.storage.loadAll(
       type: _typeFilter,
       since: _sinceFor(_dateFilter),
       includeTags: _includeTags,
       excludeTags: _excludeTags,
+      limit: _pageSize,
     );
     final tags = await widget.storage.loadAllTags();
     final kinds = await widget.storage.loadTagKinds();
     if (!mounted) return;
     setState(() {
       _allItems = items;
+      _hasMore = items.length == _pageSize;
       _allTags = tags;
       _tagKinds = kinds;
+      _selectedIds.clear();
       _loading = false;
     });
+  }
+
+  /// Página siguiente. Carga de 80 en 80 al acercarse al final del grid.
+  Future<void> _loadMore() async {
+    if (_loadingMore || !_hasMore || _allItems.isEmpty || !mounted) return;
+    _loadingMore = true;
+    try {
+      final last = _allItems.last;
+      final more = await widget.storage.loadAll(
+        type: _typeFilter,
+        since: _sinceFor(_dateFilter),
+        includeTags: _includeTags,
+        excludeTags: _excludeTags,
+        limit: _pageSize,
+        beforeDate: last.date,
+        beforeId: last.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _allItems.addAll(more);
+        _hasMore = more.length == _pageSize;
+      });
+    } finally {
+      _loadingMore = false;
+    }
   }
 
   /// Actualiza solo etiquetas y sus tipos (para sugerencias nuevas).
@@ -278,36 +326,307 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  // ---------- Selección múltiple ----------
+
+  List<MediaItem> get _selectedItems => _allItems
+      .where((item) => _selectedIds.contains(item.id))
+      .toList(growable: false);
+
+  void _enterSelection(String? id) {
+    setState(() {
+      _selecting = true;
+      if (id != null) _selectedIds.add(id);
+    });
+  }
+
+  void _toggleSelection(String id) {
+    setState(() {
+      if (_selectedIds.contains(id)) {
+        _selectedIds.remove(id);
+      } else {
+        _selectedIds.add(id);
+      }
+    });
+  }
+
+  void _exitSelection() {
+    setState(() {
+      _selecting = false;
+      _selectedIds.clear();
+    });
+  }
+
+  Future<bool> _confirm(String title, String text, String actionLabel) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text(text),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(actionLabel),
+          ),
+        ],
+      ),
+    );
+    return ok == true;
+  }
+
+  /// Aplica una etiqueta a todos los seleccionados de una vez.
+  Future<void> _openBulkTagSheet() async {
+    if (_selectedIds.isEmpty) return;
+    var kind = TagKind.normal;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        return StatefulBuilder(
+          builder: (sheetContext, setSheetState) {
+            return _scrollableSheet(
+              sheetContext,
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Etiquetar ${_selectedIds.length} archivos',
+                          style: Theme.of(sheetContext).textTheme.titleLarge,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.check),
+                        tooltip: 'Listo',
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final value in TagKind.values)
+                        ChoiceChip(
+                          label: Text(value.label),
+                          avatar: Icon(_kindIcon(value), size: 16),
+                          selected: kind == value,
+                          onSelected: (_) => setSheetState(() => kind = value),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  _TagInput(
+                    suggestions: _allTags,
+                    onPick: (tag) async {
+                      final count = _selectedIds.length;
+                      for (final id in _selectedIds) {
+                        await widget.storage.addTagToMedia(id, tag, kind);
+                      }
+                      if (!mounted || !sheetContext.mounted) return;
+                      Navigator.of(sheetContext).pop();
+                      _exitSelection();
+                      await _reloadTags();
+                      await _reload();
+                      _showMessage('Etiqueta «$tag» añadida a $count archivos');
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Future<void> _bulkTrash() async {
+    final count = _selectedIds.length;
+    if (count == 0) return;
+    if (!await _confirm(
+      '¿Mover a la papelera?',
+      '$count archivos dejarán de verse en la galería. '
+          'Puedes restaurarlos desde Ajustes → Papelera.',
+      'Mover a papelera',
+    )) {
+      return;
+    }
+    await widget.storage.setTrashed(_selectedIds.toList(), trashed: true);
+    if (!mounted) return;
+    _exitSelection();
+    await _reload();
+    _showMessage('$count archivos movidos a la papelera');
+  }
+
+  /// Copia archivos a la galería del sistema sin quitarlos de la app.
+  Future<void> _exportToGallery() async {
+    final items = _selectedItems;
+    if (items.isEmpty) return;
+    if (!await _confirm(
+      '¿Copiar a la galería del sistema?',
+      '${items.length} archivos pasarán a verse en la galería de Android. '
+          'Se crea una copia: la app conserva los suyos en privado.',
+      'Copiar',
+    )) {
+      return;
+    }
+    final permission = await PhotoManager.requestPermissionExtend();
+    if (!permission.hasAccess) {
+      _showMessage('Permiso de galería denegado.');
+      return;
+    }
+
+    var ok = 0;
+    final errors = <String>[];
+    for (final item in items) {
+      try {
+        final file = widget.storage.resolve(item.relativePath);
+        if (item.type == MediaType.video) {
+          await PhotoManager.editor.saveVideo(
+            file,
+            title: item.hash.substring(0, 8),
+            creationDate: item.date,
+          );
+        } else {
+          await PhotoManager.editor.saveImageWithPath(
+            file.path,
+            title: item.hash.substring(0, 8),
+            creationDate: item.date,
+          );
+        }
+        ok++;
+      } catch (e) {
+        errors.add('$e');
+      }
+    }
+    if (!mounted) return;
+    _exitSelection();
+    _showMessage(
+      '$ok copiados a la galería'
+      '${errors.isEmpty ? '' : ' · ${errors.length} con error'}',
+    );
+  }
+
   // ---------- Interfaz ----------
+
+  AppBar _buildAppBar() {
+    if (_selecting) {
+      return AppBar(
+        leading: IconButton(
+          icon: const Icon(Icons.close),
+          onPressed: _exitSelection,
+          tooltip: 'Cancelar selección',
+        ),
+        title: Text('${_selectedIds.length} seleccionados'),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.select_all),
+            onPressed: () => setState(
+              () => _selectedIds.addAll(_allItems.map((item) => item.id)),
+            ),
+            tooltip: 'Seleccionar lo cargado',
+          ),
+        ],
+      );
+    }
+    return AppBar(
+      title: const Text('Gestor multimedia'),
+      actions: [
+        IconButton(
+          icon: const Icon(Icons.checklist_outlined),
+          onPressed: () => _enterSelection(null),
+          tooltip: 'Seleccionar varias',
+        ),
+        IconButton(
+          icon: Badge(
+            isLabelVisible: _activeFilterCount > 0,
+            label: Text('$_activeFilterCount'),
+            child: const Icon(Icons.filter_list),
+          ),
+          onPressed: _openFilters,
+          tooltip: 'Filtros',
+        ),
+        IconButton(
+          icon: const Icon(Icons.settings_outlined),
+          onPressed: widget.onOpenSettings,
+          tooltip: 'Seguridad',
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSelectionBar() {
+    final count = _selectedIds.length;
+    return SafeArea(
+      top: false,
+      child: Container(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          boxShadow: const [BoxShadow(blurRadius: 8, color: Colors.black26)],
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: InkWell(
+                onTap: count == 0 ? null : _openBulkTagSheet,
+                child: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.label_outline),
+                    Text('Etiquetar', style: TextStyle(fontSize: 11)),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: InkWell(
+                onTap: count == 0 ? null : _bulkTrash,
+                child: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.delete_outline),
+                    Text('Papelera', style: TextStyle(fontSize: 11)),
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: InkWell(
+                onTap: count == 0 ? null : _exportToGallery,
+                child: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.ios_share),
+                    Text('A galería', style: TextStyle(fontSize: 11)),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final items = _allItems;
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Gestor multimedia'),
-        actions: [
-          IconButton(
-            icon: Badge(
-              isLabelVisible: _activeFilterCount > 0,
-              label: Text('$_activeFilterCount'),
-              child: const Icon(Icons.filter_list),
+      appBar: _buildAppBar(),
+      bottomNavigationBar: _selecting ? _buildSelectionBar() : null,
+      floatingActionButton: _selecting
+          ? null
+          : FloatingActionButton(
+              onPressed: _startImport,
+              child: const Icon(Icons.add),
             ),
-            onPressed: _openFilters,
-            tooltip: 'Filtros',
-          ),
-          IconButton(
-            icon: const Icon(Icons.settings_outlined),
-            onPressed: widget.onOpenSettings,
-            tooltip: 'Seguridad',
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: _startImport,
-        child: const Icon(Icons.add),
-      ),
       body: Column(
         children: [
           AppCover.banner(
@@ -332,6 +651,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   )
                 : GridView.builder(
+                    controller: _scrollController,
                     padding: const EdgeInsets.all(4),
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
@@ -339,8 +659,18 @@ class _HomeScreenState extends State<HomeScreen> {
                           mainAxisSpacing: 4,
                           crossAxisSpacing: 4,
                         ),
-                    itemCount: items.length,
-                    itemBuilder: (context, index) => _buildTile(items[index]),
+                    itemCount: items.length + (_hasMore ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (index == items.length) {
+                        return const Center(
+                          child: Padding(
+                            padding: EdgeInsets.all(16),
+                            child: CircularProgressIndicator(),
+                          ),
+                        );
+                      }
+                      return _buildTile(items[index]);
+                    },
                   ),
           ),
         ],
@@ -384,18 +714,25 @@ class _HomeScreenState extends State<HomeScreen> {
         ? file
         : widget.storage.resolve(previewPath);
 
+    final selected = _selectedIds.contains(item.id);
     return GestureDetector(
       onTap: () {
+        if (_selecting) {
+          _toggleSelection(item.id);
+          return;
+        }
         Navigator.of(context).push<void>(
           MaterialPageRoute(
             builder: (_) => ViewerScreen(
               storage: widget.storage,
               items: _allItems,
               initialIndex: _allItems.indexOf(item),
+              onNearEnd: _loadMore,
             ),
           ),
         );
       },
+      onLongPress: () => _enterSelection(item.id),
       child: Stack(
         fit: StackFit.expand,
         children: [
@@ -433,23 +770,37 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
+          if (_selecting)
+            Positioned.fill(
+              child: Container(
+                color: selected
+                    ? Colors.indigo.withValues(alpha: 0.45)
+                    : Colors.transparent,
+                child: selected
+                    ? const Center(
+                        child: Icon(Icons.check_circle, color: Colors.white),
+                      )
+                    : null,
+              ),
+            ),
           // Botón pequeño para editar etiquetas sin abrir el visor.
-          Positioned(
-            top: 4,
-            right: 4,
-            child: Material(
-              color: item.tags.isNotEmpty ? Colors.black87 : Colors.black38,
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: () => _openMediaDetails(item),
-                child: const Padding(
-                  padding: EdgeInsets.all(4),
-                  child: Icon(Icons.label, color: Colors.white, size: 16),
+          if (!_selecting)
+            Positioned(
+              top: 4,
+              right: 4,
+              child: Material(
+                color: item.tags.isNotEmpty ? Colors.black87 : Colors.black38,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: () => _openMediaDetails(item),
+                  child: const Padding(
+                    padding: EdgeInsets.all(4),
+                    child: Icon(Icons.label, color: Colors.white, size: 16),
+                  ),
                 ),
               ),
             ),
-          ),
         ],
       ),
     );
@@ -781,28 +1132,37 @@ class _HomeScreenState extends State<HomeScreen> {
                     spacing: 6,
                     children: [
                       for (final tag in tags)
-                        GestureDetector(
-                          onTap: () => _changeTagKind(tag, setSheetState),
-                          child: Chip(
-                            label: Text(
-                              '${(_tagKinds[tag] ?? TagKind.normal).label}: $tag',
+                        Chip(
+                          // Solo el texto cambia el tipo. Si el GestureDetector
+                          // envolviera al Chip entero, la X también abriría el
+                          // diálogo de tipo y parecería que no se puede quitar.
+                          label: GestureDetector(
+                            onTap: () => _changeTagKind(tag, setSheetState),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _kindIcon(_tagKinds[tag] ?? TagKind.normal),
+                                  size: 16,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  '${(_tagKinds[tag] ?? TagKind.normal).label}: $tag',
+                                ),
+                              ],
                             ),
-                            avatar: Icon(
-                              _kindIcon(_tagKinds[tag] ?? TagKind.normal),
-                              size: 16,
-                            ),
-                            backgroundColor: _tagColor(tag)
-                                .withValues(alpha: 0.35),
-                            onDeleted: () async {
-                              await widget.storage.removeTagFromMedia(
-                                item.id,
-                                tag,
-                              );
-                              tags.remove(tag);
-                              setSheetState(() {});
-                              await _reload();
-                            },
                           ),
+                          backgroundColor: _tagColor(tag)
+                              .withValues(alpha: 0.35),
+                          onDeleted: () async {
+                            await widget.storage.removeTagFromMedia(
+                              item.id,
+                              tag,
+                            );
+                            tags.remove(tag);
+                            setSheetState(() {});
+                            await _reload();
+                          },
                         ),
                       if (tags.isEmpty)
                         const Padding(
