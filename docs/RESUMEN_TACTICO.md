@@ -5,9 +5,9 @@
 
 ## Estado actual
 
-- Último commit subido: `0ad7616` — *Actualizar resumen táctico con el gestor de etiquetas*. `origin/main` sincronizado (anterior = `3512e0a`).
-- Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas y reglas automáticas.
-- Trabajo actual **sin commitear**: marcar automáticamente con `untagged` los archivos recién importados y quitar esa marca al añadir una etiqueta real. Sin prueba móvil.
+- Último commit subido: `6babe72` — *Marcar con untagged los archivos nuevos importados*. `origin/main` sincronizado (anterior = `0ad7616`).
+- Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas, reglas automáticas y marca inicial `untagged`.
+- Sin cambios pendientes. Próxima sesión: esperar a que el usuario pida la siguiente mejora.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
 - Regla: **no avanzar de paso sin que el usuario lo pida**; cada paso debe dejar la app funcionando.
@@ -18,7 +18,7 @@
 - Windows 11, Flutter **3.50.0 stable**, Dart 3.14.0, Android SDK 36.
 - Móvil de pruebas: Xiaomi `24095PCADG` (HyperOS/MIUI).
 - Git: rama `main`, remoto `https://github.com/ElRubio21091/GestorMultimediaRRM.git`.
-- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a`.
+- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72`.
 
 ## Dependencias
 
@@ -102,7 +102,7 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - Widgets compartidos: `scrollableSheet()` y `TagInput` (con sugerencias recortadas a 30).
 - Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` ✅, **`flutter test` → 5 pruebas ✅**, `flutter build apk --debug` ✅.
 
-## Marca inicial `untagged` (sin commitear)
+## Marca inicial `untagged` (probada y subida)
 
 - Constante `untaggedTag` en `lib/models/media_item.dart`.
 - `MediaStorage.importAsset()` añade `untagged` solo cuando `alreadyThere == false`; los duplicados no se tocan.
