@@ -5,10 +5,9 @@
 
 ## Estado actual
 
-- Último commit subido: `b9f4e54` — *Actualizar resumen táctico con el estado final*. `origin/main` sincronizado (anterior = `edac69d`).
-- Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación y quitar etiquetas.
-- Trabajo actual **sin commitear**: gestor de etiquetas en Ajustes (buscar, cambiar tipo, borrar globalmente) y reglas automáticas «al añadir X, añadir también Y y Z». Sin prueba en móvil: el usuario está fuera de casa.
-- Próxima sesión: revisar este bloque con el usuario antes de hacer commit/push.
+- Último commit subido: `3512e0a` — *Gestor de etiquetas: búsqueda, borrado global y reglas automáticas*. `origin/main` sincronizado (anterior = `b9f4e54`).
+- Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas y reglas automáticas.
+- Sin cambios pendientes. Próxima sesión: esperar a que el usuario pida la siguiente mejora.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
 - Regla: **no avanzar de paso sin que el usuario lo pida**; cada paso debe dejar la app funcionando.
@@ -19,7 +18,7 @@
 - Windows 11, Flutter **3.50.0 stable**, Dart 3.14.0, Android SDK 36.
 - Móvil de pruebas: Xiaomi `24095PCADG` (HyperOS/MIUI).
 - Git: rama `main`, remoto `https://github.com/ElRubio21091/GestorMultimediaRRM.git`.
-- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54`.
+- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a`.
 
 ## Dependencias
 
@@ -91,7 +90,7 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - Arreglo posterior: en la ficha, el `GestureDetector` envolvía todo el `Chip` y la X abría el diálogo de tipo en vez de borrar. Ahora solo el texto (icono + nombre) cambia el tipo y la X borra. El visor también permite quitar etiquetas con su X (ocultándolas en la sesión y borrándolas de la BD).
 - Verificado: `dart format lib`, `flutter analyze` (sin avisos) y `flutter build apk --debug` (solo el aviso KGP conocido). Todo probado por el usuario en móvil.
 
-## Gestor de etiquetas y reglas automáticas (sin commitear, sin prueba móvil)
+## Gestor de etiquetas y reglas automáticas (probado y subido)
 
 - Ajustes → **Etiquetas**: buscador con `LIKE` y resultados de 100 en 100, botón **+** para crear una etiqueta suelta, ficha con tipo, regla y borrado global.
 - BD **v4**: tabla `tag_rules(source_tag, extras_json)`; los extras son `TagEntry` JSON. `setTagKind` mantiene coherentes las copias dentro de las reglas; `deleteTagGlobally` limpia origen y extras en reglas y borra asociaciones por CASCADE.
