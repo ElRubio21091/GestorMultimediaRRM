@@ -5,7 +5,7 @@
 
 ## Estado actual
 
-- Último commit subido: (pendiente de asignar) — *Arranque rápido: escaneo de biblioteca solo una vez*. `origin/main` sincronizado (anterior = `b040fe3`).
+- Último commit subido: `7dc4930` — *Arranque rapido: escanear la biblioteca solo una vez*. `origin/main` sincronizado (anterior = `b040fe3`).
 - Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas, reglas automáticas, marca inicial `untagged`, etiquetado múltiple con varias etiquetas y arranque rápido.
 - **Incidencia pendiente con la biblioteca grande**: la paginación no añade archivos. Bloque B sin implementar.
 - Próxima sesión: implementar y probar el bloque B (paginación).
@@ -19,7 +19,7 @@
 - Windows 11, Flutter **3.50.0 stable**, Dart 3.14.0, Android SDK 36.
 - Móvil de pruebas: Xiaomi `24095PCADG` (HyperOS/MIUI).
 - Git: rama `main`, remoto `https://github.com/ElRubio21091/GestorMultimediaRRM.git`.
-- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72` → `d08245e` → `390dcc3` → `b040fe3` → (bloque A, pendiente de asignar).
+- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72` → `d08245e` → `390dcc3` → `b040fe3` → `7dc4930`.
 
 ## Dependencias
 
