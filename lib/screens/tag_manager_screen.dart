@@ -3,8 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../models/media_item.dart';
 import '../models/tag_rule.dart';
 import '../services/media_storage.dart';
+import '../widgets/rule_editor.dart';
 import '../widgets/sheet_body.dart';
-import '../widgets/tag_input.dart';
 
 /// Ajustes → Etiquetas: buscar, cambiar el tipo, borrar globalmente y
 /// configurar reglas «al añadir X, añadir también Y y Z».
@@ -185,8 +185,6 @@ class _TagManagerScreenState extends State<TagManagerScreen> {
   Future<void> _openTagSheet(TagCatalogEntry entry) async {
     var kind = entry.kind;
     final rule = _rules[entry.name];
-    var extras = (rule?.extras ?? <TagEntry>[]).toList();
-    var extraKind = TagKind.normal;
 
     await showModalBottomSheet<void>(
       context: context,
@@ -241,102 +239,12 @@ class _TagManagerScreenState extends State<TagManagerScreen> {
                         ),
                     ],
                   ),
-                  const Divider(height: 24),
-                  Text(
-                    'Al añadir esta etiqueta, añadir también',
-                    style: theme.textTheme.labelLarge,
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 2,
-                    children: [
-                      for (final extra in extras)
-                        Chip(
-                          label: Text('${extra.kind.label}: ${extra.name}'),
-                          avatar: Icon(
-                            _iconFor(extra.kind),
-                            size: 16,
-                            color: _colorFor(extra.kind, sheetContext),
-                          ),
-                          onDeleted: () =>
-                              setSheetState(() => extras.remove(extra)),
-                        ),
-                      if (extras.isEmpty)
-                        const Text(
-                          'Sin regla: esta etiqueta no añade nada automáticamente.',
-                          style: TextStyle(color: Colors.grey, fontSize: 12),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Tipo de las nuevas etiquetas extra',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final value in TagKind.values)
-                        ChoiceChip(
-                          label: Text(value.label),
-                          selected: extraKind == value,
-                          onSelected: (_) =>
-                              setSheetState(() => extraKind = value),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  TagInput(
-                    createVerb: 'Añadir a la regla',
-                    suggestions: _allNames
-                        .where(
-                          (name) =>
-                              name != entry.name &&
-                              !extras.any((e) => e.name == name),
-                        )
-                        .toList(),
-                    onPick: (name) async {
-                      setSheetState(
-                        () => extras.add(TagEntry(name, extraKind)),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: () async {
-                            await widget.storage.saveTagRule(
-                              entry.name,
-                              extras,
-                            );
-                            if (!mounted || !sheetContext.mounted) return;
-                            await _reload();
-                            _message(
-                              extras.isEmpty
-                                  ? 'Regla eliminada'
-                                  : 'Regla guardada',
-                            );
-                          },
-                          icon: const Icon(Icons.save_outlined),
-                          label: const Text('Guardar regla'),
-                        ),
-                      ),
-                      if (rule != null)
-                        TextButton(
-                          onPressed: () async {
-                            await widget.storage.removeTagRule(entry.name);
-                            if (!mounted || !sheetContext.mounted) return;
-                            setSheetState(() => extras.clear());
-                            await _reload();
-                            _message('Regla quitada');
-                          },
-                          child: const Text('Quitar regla'),
-                        ),
-                    ],
+                  RuleEditor(
+                    storage: widget.storage,
+                    source: entry.name,
+                    suggestions: _allNames,
+                    initial: rule,
+                    onSaved: _reload,
                   ),
                   const SizedBox(height: 8),
                   OutlinedButton.icon(

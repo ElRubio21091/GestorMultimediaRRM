@@ -104,6 +104,10 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - Pruebas headless en `test/tag_rule_test.dart` (`flutter test`), útiles sin móvil.
 - Arranque: `syncFilesystem()` ya no corre en cada inicio; solo una vez si la BD está vacía, con marcador `.library_synced`. Reparación manual desde Ajustes.
 - Paginación fiable: botón «Cargar más», disparo con `NotificationListener<ScrollNotification>`, `debugPrint` del cursor `(date, id)` y del número de filas, mensaje cuando no hay más y `_reloadGeneration` para descartar páginas en vuelo. Causa real del fallo: `loadAll()` devolvía una lista de longitud fija y `addAll()` fallaba; las listas de `loadAll()` y `loadTagCatalog()` ahora son crecibles y las pantallas guardan `List.from(...)`.
+- Visor a pantalla completa sin chips de etiquetas (el usuario las revisa desde el menú donde las pone); se quitó el código de borrado de tags del visor, que sigue disponible en la galería.
+- GIF nuevos: extensión deducida de `mimeTypeAsync`, título/ruta y cabecera `GIF8`, para que no se clasifiquen como imágenes.
+- `untagged` pasa a ser «Pendientes»: ya no se quita al añadir tags; se retira con el botón «Revisado» solo de los seleccionados que tienen tags reales. Chip «Pendientes» y «Sel. todo» en los filtros. Sin backfill.
+- Editor de reglas compartido en `lib/widgets/rule_editor.dart`; se abre al crear una etiqueta nueva desde el panel de etiquetado, con opción de dejarla sin regla.
 - Marca inicial: todo archivo **nuevo** importado recibe `untagged` (normal); los duplicados conservan sus etiquetas. Al añadir cualquier etiqueta real (o una automática) se quita `untagged`. No se aplica al restaurar copias.
 - Etiquetado múltiple: se pueden elegir varias etiquetas con su propio tipo antes de aplicarlas. `expandTagsWithRules()` + `addTagsToMediaBatch()` aplican todas las etiquetas y sus reglas en una sola transacción; la ficha individual usa el mismo camino.
 

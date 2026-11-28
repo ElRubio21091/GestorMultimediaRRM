@@ -5,10 +5,9 @@
 
 ## Estado actual
 
-- Último commit subido: (pendiente de asignar) — *Paginación fiable y arranque rápido*. `origin/main` sincronizado (anterior = `ba2f794`).
+- Último commit subido: el más reciente de `git log` — *Visor limpio, Pendientes, GIF y reglas al crear tags*. `origin/main` sincronizado (anterior = `5fca37c`).
 - Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas, reglas automáticas, marca inicial `untagged`, etiquetado múltiple con varias etiquetas, arranque rápido y paginación con biblioteca grande.
-- Sin cambios pendientes. Próxima sesión: esperar a que el usuario pida la siguiente mejora.
-- El usuario ha pedido además quitar los chips de etiquetas del visor a pantalla completa (los revisa desde el menú donde las pone). Cambio pequeño pendiente de hacer tras este commit.
+- Sin cambios pendientes. Todo probado por el usuario en el móvil: visor sin chips de tags, GIF nuevos en su filtro, «Pendientes» con «Sel. todo» y «Revisado», y regla al crear una etiqueta desde el panel. Próxima sesión: esperar a que el usuario pida la siguiente mejora.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
 - Regla: **no avanzar de paso sin que el usuario lo pida**; cada paso debe dejar la app funcionando.
@@ -19,7 +18,7 @@
 - Windows 11, Flutter **3.50.0 stable**, Dart 3.14.0, Android SDK 36.
 - Móvil de pruebas: Xiaomi `24095PCADG` (HyperOS/MIUI).
 - Git: rama `main`, remoto `https://github.com/ElRubio21091/GestorMultimediaRRM.git`.
-- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72` → `d08245e` → `390dcc3` → `b040fe3` → `7dc4930` → `ba2f794` → (bloque B, pendiente de asignar).
+- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72` → `d08245e` → `390dcc3` → `b040fe3` → `7dc4930` → `ba2f794` → `5fca37c` → (el más reciente de `git log`).
 
 ## Dependencias
 
@@ -126,6 +125,21 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - **Causa real encontrada gracias al error del móvil**: `Unsupported operation: cannot add to a fixed-length list`. `MediaDatabase.loadAll()` devolvía `.toList(growable: false)`; `_reload()` asignaba esa lista fija a `_allItems` y `_loadMore()` hacía `addAll()`. Lo mismo pasaba en `loadTagCatalog()`, dentro del gestor de etiquetas.
 - Arreglo: `loadAll()` y `loadTagCatalog()` devuelven listas crecibles, y `home_screen`/`tag_manager_screen` guardan `List.from(...)` como defensa. La instrumentación del `debugPrint` se conserva para futuras incidencias.
 - Verificación: `dart format lib test` ✅, `flutter analyze` ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido). **Probado por el usuario en el móvil con la biblioteca grande: abre mucho más rápido y la paginación carga más archivos correctamente.**
+
+## Visor sin etiquetas (probado y subido)
+
+- El usuario pidió que al abrir una imagen a pantalla completa **no aparezcan los chips de etiquetas**: con elementos que tienen muchos tags tapaban la imagen. Las etiquetas se revisan y se quitan desde el menú de la galería, donde se ponen.
+- `lib/screens/viewer_screen.dart`: se elimina el bloque `Wrap` de `Chip` de la barra inferior, junto con el estado `_removedTagKeys`, `_tagKey()` y `_kindColor()` que solo servían a esos chips.
+- Se conservan la barra superior (nombre, contador, cerrar) y la inferior (controles de vídeo / texto de ayuda). `removeTagFromMedia()` sigue disponible en `home_screen.dart`.
+
+## GIF nuevos, «Pendientes» y reglas al crear tags (probado y subido)
+
+- **GIF**: `_extensionFor()` en `media_storage.dart` usa primero `asset.mimeTypeAsync` (mapeado a extensión, `image/gif` → `.gif`), después el título/ruta y, si no hay nada, la cabecera `GIF8` del archivo. Antes caía en `.jpg` y el GIF salía en «Imágenes». No se corrigen los GIF ya importados, solo los nuevos.
+- **`untagged` ya no se borra solo**: `addTagsToMediaBatch()` en `database.dart` sigue aplicando reglas pero no elimina la marca. La ficha individual también se beneficia porque delega en ese método.
+- **«Pendientes»**: chip en la barra de filtros que usa `includeTags: {'untagged'}`; el tag interno sigue llamándose `untagged` por compatibilidad con copias, solo cambia el texto visible. Botón «Sel. todo» marca los 80 archivos ya cargados; botón «Revisado» en la barra de selección llama a `clearUntagged(ids)`, que quita la marca solo a los seleccionados que tienen algún tag real (protección `EXISTS` en SQL).
+- **Sin backfill**: no se marca a los archivos antiguos que ya tienen tags; el usuario los da por terminados. Solo aparecen en «Pendientes» los que actualmente llevan `untagged`.
+- **Regla al crear tag**: editor extraído a `lib/widgets/rule_editor.dart` y reutilizado en `tag_manager_screen.dart`. En los paneles de etiquetado (lote y ficha), al crear una etiqueta nueva se abre automáticamente su editor de regla; se puede dejar sin regla. `ruleFor()` se añadió como delegado en `media_storage.dart`. Las reglas siguen aplicándose solo en altas manuales.
+- Verificación: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido). **Probado por el usuario en el móvil: todo funciona correctamente.**
 
 ## Paso 8: copia de seguridad (probado por el usuario)
 

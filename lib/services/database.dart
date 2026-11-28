@@ -265,8 +265,8 @@ class MediaDatabase {
 
   /// Añade varias etiquetas ya elegidas (cada una con su tipo) a varios
   /// archivos en una sola transacción. Cada etiqueta dispara su regla una vez;
-  /// los extras no vuelven a disparar reglas. Si se añade alguna etiqueta
-  /// distinta de `untagged`, se quita esa marca de todos los archivos.
+  /// los extras no vuelven a disparar reglas. `untagged` ya NO se quita aquí:
+  /// es la marca de «Pendientes» y se retira solo con [clearUntagged].
   Future<void> addTagsToMediaBatch(
     Iterable<String> mediaIds,
     Iterable<TagEntry> entries,
@@ -287,7 +287,6 @@ class MediaDatabase {
     };
     final expanded = expandTagsWithRules(entries, rules);
     if (expanded.isEmpty) return;
-    final hasRealTag = expanded.any((tag) => tag.name != untaggedTag);
 
     await _db.transaction((txn) async {
       final tagIds = <int>[];
@@ -297,17 +296,6 @@ class MediaDatabase {
       }
       if (tagIds.isEmpty) return;
 
-      final untaggedRows = await txn.query(
-        'tags',
-        columns: ['id'],
-        where: 'name = ?',
-        whereArgs: [untaggedTag],
-        limit: 1,
-      );
-      final untaggedId = untaggedRows.isEmpty
-          ? null
-          : untaggedRows.first['id'] as int;
-
       for (final mediaId in ids) {
         for (final tagId in tagIds) {
           await txn.insert('media_tags', {
@@ -315,15 +303,46 @@ class MediaDatabase {
             'tag_id': tagId,
           }, conflictAlgorithm: ConflictAlgorithm.ignore);
         }
-        if (hasRealTag && untaggedId != null) {
-          await txn.delete(
-            'media_tags',
-            where: 'media_id = ? AND tag_id = ?',
-            whereArgs: [mediaId, untaggedId],
-          );
-        }
       }
     });
+  }
+
+  /// Quita la marca «Pendientes» solo a los archivos seleccionados que ya
+  /// tienen al menos una etiqueta real. Devuelve cuántos cambiaron.
+  /// Los que siguen sin etiquetas se dejan para no perderlos de la lista.
+  Future<int> clearUntagged(Iterable<String> mediaIds) async {
+    final ids = mediaIds.toList();
+    if (ids.isEmpty) return 0;
+
+    final rows = await _db.query(
+      'tags',
+      columns: ['id'],
+      where: 'name = ?',
+      whereArgs: [untaggedTag],
+      limit: 1,
+    );
+    if (rows.isEmpty) return 0;
+    final untaggedId = rows.first['id'] as int;
+
+    var changed = 0;
+    await _db.transaction((txn) async {
+      for (final mediaId in ids) {
+        final realTag = await txn.query(
+          'media_tags',
+          columns: ['tag_id'],
+          where: 'media_id = ? AND tag_id != ?',
+          whereArgs: [mediaId, untaggedId],
+          limit: 1,
+        );
+        if (realTag.isEmpty) continue;
+        changed += await txn.delete(
+          'media_tags',
+          where: 'media_id = ? AND tag_id = ?',
+          whereArgs: [mediaId, untaggedId],
+        );
+      }
+    });
+    return changed;
   }
 
   /// Crea una etiqueta suelta desde el gestor, sin asociarla a ningún archivo.

@@ -233,10 +233,16 @@ class MediaStorage {
 
   Future<List<TagRule>> loadRules() => _db.loadRules();
 
+  Future<TagRule?> ruleFor(String tag) => _db.ruleFor(tag);
+
   Future<void> saveTagRule(String source, List<TagEntry> extras) =>
       _db.saveTagRule(source, extras);
 
   Future<void> removeTagRule(String source) => _db.removeTagRule(source);
+
+  /// Quita «Pendientes» a los seleccionados que ya tienen etiquetas reales.
+  Future<int> clearUntagged(Iterable<String> mediaIds) =>
+      _db.clearUntagged(mediaIds);
 
   Future<void> deleteTagGlobally(String tag) => _db.deleteTagGlobally(tag);
 
@@ -336,9 +342,38 @@ class MediaStorage {
   }
 
   Future<String> _extensionFor(AssetEntity asset, File source) async {
+    // El MIME del sistema manda: en algunos móviles el título del GIF no trae
+    // extensión y antes caía en '.jpg', por lo que salía en «Imágenes».
+    final mimeExt = _extensionFromMime(await asset.mimeTypeAsync);
+    if (mimeExt != null) return mimeExt;
+
     var ext = p.extension(await asset.titleAsync).toLowerCase();
     if (ext.isEmpty) ext = p.extension(source.path).toLowerCase();
-    if (ext.isEmpty) ext = asset.type == AssetType.video ? '.mp4' : '.jpg';
+    if (ext.isEmpty) {
+      // Último recurso: la firma del archivo, que no depende de metadatos.
+      final head = await source.openRead(0, 6).first;
+      if (String.fromCharCodes(head).startsWith('GIF8')) return '.gif';
+      ext = asset.type == AssetType.video ? '.mp4' : '.jpg';
+    }
     return ext;
+  }
+
+  /// Traduce los MIME habituales de la galería a extensión. Si el sistema no
+  /// da MIME, seguimos con el título, la ruta o la cabecera del archivo.
+  String? _extensionFromMime(String? mime) {
+    if (mime == null || mime.isEmpty) return null;
+    final value = mime.toLowerCase();
+    if (value.contains('gif')) return '.gif';
+    if (value.contains('jpeg') || value.contains('jpg')) return '.jpg';
+    if (value.contains('png')) return '.png';
+    if (value.contains('webp')) return '.webp';
+    if (value.contains('heic') || value.contains('heif')) return '.heic';
+    if (value.contains('quicktime')) return '.mov';
+    if (value.contains('mp4')) return '.mp4';
+    if (value.contains('webm')) return '.webm';
+    if (value.contains('3gpp') || value.contains('3gp')) return '.3gp';
+    if (value.contains('mpeg')) return '.mpg';
+    if (value.contains('x-matroska')) return '.mkv';
+    return null;
   }
 }

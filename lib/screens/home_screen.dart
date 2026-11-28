@@ -6,6 +6,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../models/media_item.dart';
 import '../services/media_storage.dart';
 import '../widgets/app_cover.dart';
+import '../widgets/rule_editor.dart';
 import '../widgets/sheet_body.dart';
 import '../widgets/tag_input.dart';
 import 'picker_screen.dart';
@@ -155,6 +156,51 @@ class _HomeScreenState extends State<HomeScreen> {
       _allTags = tags;
       _tagKinds = kinds;
     });
+  }
+
+  /// Al crear una etiqueta nueva desde un panel, abrimos su regla en el
+  /// momento. Se puede dejar sin regla y seguir con el etiquetado.
+  Future<void> _openRulePrompt(BuildContext parentContext, String tag) async {
+    final rule = await widget.storage.ruleFor(tag);
+    if (!mounted || !parentContext.mounted) return;
+
+    await showModalBottomSheet<void>(
+      context: parentContext,
+      isScrollControlled: true,
+      builder: (ruleContext) {
+        return scrollableSheet(
+          ruleContext,
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Regla para «$tag»',
+                      style: Theme.of(ruleContext).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.check),
+                    tooltip: 'Listo',
+                    onPressed: () => Navigator.of(ruleContext).pop(),
+                  ),
+                ],
+              ),
+              RuleEditor(
+                storage: widget.storage,
+                source: tag,
+                suggestions: _allTags,
+                initial: rule,
+                onSaved: _reloadTags,
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   List<String> get _franchises =>
@@ -356,6 +402,36 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
+  /// Marca todos los archivos ya cargados (una página = 80) para no tener
+  /// que tocarlos uno por uno. Los que no estén cargados no se marcan.
+  void _selectAllVisible() {
+    if (_allItems.isEmpty) return;
+    setState(() {
+      _selecting = true;
+      _selectedIds
+        ..clear()
+        ..addAll(_allItems.map((item) => item.id));
+    });
+  }
+
+  /// Quita la marca «Pendientes» a los seleccionados que ya tienen tags.
+  /// Los que siguen sin etiquetas se quedan en la lista de trabajo.
+  Future<void> _clearPendingFromSelection() async {
+    final ids = _selectedIds.toList();
+    if (ids.isEmpty) return;
+    final count = await widget.storage.clearUntagged(ids);
+    if (!mounted) return;
+    _exitSelection();
+    await _reload();
+    if (!mounted) return;
+    _showMessage(
+      count == 0
+          ? 'Ninguno de los seleccionados tiene etiquetas todavía'
+          : '$count ${count == 1 ? 'archivo marcado' : 'archivos marcados'} '
+                'como revisados',
+    );
+  }
+
   Future<bool> _confirm(String title, String text, String actionLabel) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -491,7 +567,12 @@ class _HomeScreenState extends State<HomeScreen> {
                         .where((tag) => !pending.any((e) => e.name == tag))
                         .toList(),
                     onPick: (tag) async {
+                      final isNew = !_allTags.contains(tag);
                       setSheetState(() => pending.add(TagEntry(tag, kind)));
+                      if (!isNew) return;
+                      await _reloadTags();
+                      if (!mounted || !sheetContext.mounted) return;
+                      await _openRulePrompt(sheetContext, tag);
                     },
                   ),
                   const SizedBox(height: 12),
@@ -676,6 +757,18 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ),
             ),
+            Expanded(
+              child: InkWell(
+                onTap: count == 0 ? null : _clearPendingFromSelection,
+                child: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.task_alt),
+                    Text('Revisado', style: TextStyle(fontSize: 11)),
+                  ],
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -785,6 +878,31 @@ class _HomeScreenState extends State<HomeScreen> {
           chip('Imágenes', MediaType.image),
           chip('Videos', MediaType.video),
           chip('GIFs', MediaType.gif),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilterChip(
+              label: const Text('Pendientes'),
+              selected: _includeTags.contains(untaggedTag),
+              onSelected: (selected) async {
+                setState(() {
+                  if (selected) {
+                    _excludeTags.remove(untaggedTag);
+                    _includeTags.add(untaggedTag);
+                  } else {
+                    _includeTags.remove(untaggedTag);
+                  }
+                });
+                await _reload();
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ActionChip(
+              label: const Text('Sel. todo'),
+              onPressed: _allItems.isEmpty ? null : _selectAllVisible,
+            ),
+          ),
         ],
       ),
     );
@@ -1264,6 +1382,7 @@ class _HomeScreenState extends State<HomeScreen> {
                         .toList(),
                     onPick: (tag) async {
                       final kind = _newTagKind;
+                      final isNew = !_allTags.contains(tag);
                       await widget.storage.addTagToMediaWithRules(
                         item.id,
                         tag,
@@ -1273,6 +1392,8 @@ class _HomeScreenState extends State<HomeScreen> {
                       await _reloadTags();
                       setSheetState(() {});
                       await _reload();
+                      if (!isNew || !mounted || !sheetContext.mounted) return;
+                      await _openRulePrompt(sheetContext, tag);
                     },
                   ),
                   const SizedBox(height: 12),

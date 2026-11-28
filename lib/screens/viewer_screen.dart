@@ -32,13 +32,6 @@ class _ViewerScreenState extends State<ViewerScreen> {
   String? _videoError;
   bool _controlsVisible = true;
 
-  // Etiquetas quitadas durante esta sesión del visor. No se guarda en el
-  // MediaItem compartido con la galería para no alterar la lista mientras se
-  // está paginando; solo se ocultan aquí y ya están borradas de la BD.
-  final Set<String> _removedTagKeys = <String>{};
-
-  String _tagKey(MediaItem item, String tag) => '${item.id}\x1f$tag';
-
   MediaItem get current => widget.items[_index];
 
   @override
@@ -296,47 +289,13 @@ class _ViewerScreenState extends State<ViewerScreen> {
                   style: TextStyle(color: Colors.white70, fontSize: 12),
                 ),
               ),
-            if (current.tags.any(
-              (t) => !_removedTagKeys.contains(_tagKey(current, t)),
-            )) ...[
-              const SizedBox(height: 4),
-              Wrap(
-                spacing: 6,
-                children: [
-                  for (final tag in current.tags)
-                    if (!_removedTagKeys.contains(_tagKey(current, tag)))
-                      Chip(
-                        label: Text(
-                          '${(current.tagKinds[tag] ?? TagKind.normal).label}: $tag',
-                        ),
-                        visualDensity: VisualDensity.compact,
-                        side: BorderSide.none,
-                        backgroundColor: _kindColor(
-                          current.tagKinds[tag] ?? TagKind.normal,
-                        ),
-                        labelStyle: const TextStyle(color: Colors.white),
-                        onDeleted: () async {
-                          final item = current;
-                          final key = _tagKey(item, tag);
-                          await widget.storage.removeTagFromMedia(item.id, tag);
-                          if (!mounted) return;
-                          setState(() => _removedTagKeys.add(key));
-                        },
-                      ),
-                ],
-              ),
-            ],
+            // Sin chips de etiquetas: con muchos tags tapaban la imagen.
+            // Se consultan y se quitan desde el menú de la galería.
           ],
         ),
       ),
     );
   }
-
-  Color _kindColor(TagKind kind) => switch (kind) {
-    TagKind.franchise => Colors.deepPurple.shade700,
-    TagKind.character => Colors.teal.shade700,
-    TagKind.normal => Colors.blueGrey.shade700,
-  };
 
   String _formatDuration(Duration value) {
     final minutes = value.inMinutes.remainder(60).toString().padLeft(2, '0');
