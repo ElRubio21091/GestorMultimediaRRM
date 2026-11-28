@@ -46,6 +46,7 @@ class _HomeScreenState extends State<HomeScreen> {
   final _scrollController = ScrollController();
   bool _loadingMore = false;
   bool _hasMore = false;
+  int _reloadGeneration = 0;
 
   // Selección múltiple.
   bool _selecting = false;
@@ -71,9 +72,6 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
-    _scrollController.addListener(() {
-      if (_scrollController.position.extentAfter < 700) _loadMore();
-    });
     _reload();
   }
 
@@ -85,6 +83,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Primera página. Se usa al arrancar y cada vez que cambian los filtros.
   Future<void> _reload() async {
+    final generation = ++_reloadGeneration;
     final items = await widget.storage.loadAll(
       type: _typeFilter,
       since: _sinceFor(_dateFilter),
@@ -94,13 +93,14 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     final tags = await widget.storage.loadAllTags();
     final kinds = await widget.storage.loadTagKinds();
-    if (!mounted) return;
+    if (!mounted || generation != _reloadGeneration) return;
     setState(() {
-      _allItems = items;
+      _allItems = List<MediaItem>.from(items);
       _hasMore = items.length == _pageSize;
       _allTags = tags;
       _tagKinds = kinds;
       _selectedIds.clear();
+      _loadingMore = false;
       _loading = false;
     });
   }
@@ -108,9 +108,11 @@ class _HomeScreenState extends State<HomeScreen> {
   /// Página siguiente. Carga de 80 en 80 al acercarse al final del grid.
   Future<void> _loadMore() async {
     if (_loadingMore || !_hasMore || _allItems.isEmpty || !mounted) return;
-    _loadingMore = true;
+    final generation = _reloadGeneration;
+    final last = _allItems.last;
+    setState(() => _loadingMore = true);
+
     try {
-      final last = _allItems.last;
       final more = await widget.storage.loadAll(
         type: _typeFilter,
         since: _sinceFor(_dateFilter),
@@ -120,13 +122,27 @@ class _HomeScreenState extends State<HomeScreen> {
         beforeDate: last.date,
         beforeId: last.id,
       );
+      debugPrint(
+        'Paginación: cursor=${last.date.millisecondsSinceEpoch}/${last.id}, '
+        'recibidos=${more.length}',
+      );
       if (!mounted) return;
+      if (generation != _reloadGeneration) {
+        // Hubo un _reload() mientras cargábamos: descartamos esta página.
+        _loadingMore = false;
+        return;
+      }
+      if (more.isEmpty) _showMessage('No hay más archivos');
       setState(() {
         _allItems.addAll(more);
-        _hasMore = more.length == _pageSize;
+        _hasMore = more.length == _pageSize && more.isNotEmpty;
+        _loadingMore = false;
       });
-    } finally {
-      _loadingMore = false;
+    } catch (e) {
+      debugPrint('Paginación: error $e');
+      if (!mounted) return;
+      _showMessage('No se pudo cargar más: $e');
+      setState(() => _loadingMore = false);
     }
   }
 
@@ -702,27 +718,42 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                   )
-                : GridView.builder(
-                    controller: _scrollController,
-                    padding: const EdgeInsets.all(4),
-                    gridDelegate:
-                        const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 3,
-                          mainAxisSpacing: 4,
-                          crossAxisSpacing: 4,
-                        ),
-                    itemCount: items.length + (_hasMore ? 1 : 0),
-                    itemBuilder: (context, index) {
-                      if (index == items.length) {
-                        return const Center(
-                          child: Padding(
-                            padding: EdgeInsets.all(16),
-                            child: CircularProgressIndicator(),
-                          ),
-                        );
+                : NotificationListener<ScrollNotification>(
+                    onNotification: (notification) {
+                      if (notification is ScrollUpdateNotification &&
+                          notification.metrics.extentAfter < 600) {
+                        _loadMore();
                       }
-                      return _buildTile(items[index]);
+                      return false;
                     },
+                    child: GridView.builder(
+                      controller: _scrollController,
+                      padding: const EdgeInsets.all(4),
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 3,
+                            mainAxisSpacing: 4,
+                            crossAxisSpacing: 4,
+                          ),
+                      itemCount: items.length + (_hasMore ? 1 : 0),
+                      itemBuilder: (context, index) {
+                        if (index == items.length) {
+                          return Padding(
+                            padding: const EdgeInsets.all(16),
+                            child: Center(
+                              child: _loadingMore
+                                  ? const CircularProgressIndicator()
+                                  : FilledButton.icon(
+                                      onPressed: _loadMore,
+                                      icon: const Icon(Icons.expand_more),
+                                      label: const Text('Cargar más'),
+                                    ),
+                            ),
+                          );
+                        }
+                        return _buildTile(items[index]);
+                      },
+                    ),
                   ),
           ),
         ],

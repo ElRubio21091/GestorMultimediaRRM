@@ -51,7 +51,7 @@ class _TagManagerScreenState extends State<TagManagerScreen> {
     final entries = results[0] as List<TagCatalogEntry>;
     final rules = results[1] as List<TagRule>;
     setState(() {
-      _entries = entries;
+      _entries = List<TagCatalogEntry>.from(entries);
       _hasMore = entries.length == _pageSize;
       _rules = {for (final rule in rules) rule.source: rule};
       _allNames = results[2] as List<String>;

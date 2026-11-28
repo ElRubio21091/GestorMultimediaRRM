@@ -185,7 +185,8 @@ class MediaDatabase {
             kindsByTag,
           ),
         )
-        .toList(growable: false);
+        // Crecible: la galería añade aquí la página siguiente con addAll().
+        .toList();
   }
 
   /// Página de la papelera (mismo orden y filtros que la galería).
@@ -425,7 +426,8 @@ class MediaDatabase {
             (row['use_count'] as int?) ?? 0,
           ),
         )
-        .toList(growable: false);
+        // Crecible: el gestor añade más resultados con addAll().
+        .toList();
   }
 
   /// Todas las reglas guardadas.

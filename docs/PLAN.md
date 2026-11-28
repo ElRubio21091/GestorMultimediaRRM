@@ -103,7 +103,7 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - No hay límite fijo de etiquetas; el buscador y el recorte de sugerencias de `TagInput` evitan que un catálogo grande haga la interfaz pesada.
 - Pruebas headless en `test/tag_rule_test.dart` (`flutter test`), útiles sin móvil.
 - Arranque: `syncFilesystem()` ya no corre en cada inicio; solo una vez si la BD está vacía, con marcador `.library_synced`. Reparación manual desde Ajustes.
-- Pendiente: hacer fiable la paginación (botón «Cargar más», `NotificationListener`, log del cursor y protección frente a `_reload()`).
+- Paginación fiable: botón «Cargar más», disparo con `NotificationListener<ScrollNotification>`, `debugPrint` del cursor `(date, id)` y del número de filas, mensaje cuando no hay más y `_reloadGeneration` para descartar páginas en vuelo. Causa real del fallo: `loadAll()` devolvía una lista de longitud fija y `addAll()` fallaba; las listas de `loadAll()` y `loadTagCatalog()` ahora son crecibles y las pantallas guardan `List.from(...)`.
 - Marca inicial: todo archivo **nuevo** importado recibe `untagged` (normal); los duplicados conservan sus etiquetas. Al añadir cualquier etiqueta real (o una automática) se quita `untagged`. No se aplica al restaurar copias.
 - Etiquetado múltiple: se pueden elegir varias etiquetas con su propio tipo antes de aplicarlas. `expandTagsWithRules()` + `addTagsToMediaBatch()` aplican todas las etiquetas y sus reglas en una sola transacción; la ficha individual usa el mismo camino.
 

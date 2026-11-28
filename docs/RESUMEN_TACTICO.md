@@ -5,10 +5,10 @@
 
 ## Estado actual
 
-- Último commit subido: `7dc4930` — *Arranque rapido: escanear la biblioteca solo una vez*. `origin/main` sincronizado (anterior = `b040fe3`).
-- Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas, reglas automáticas, marca inicial `untagged`, etiquetado múltiple con varias etiquetas y arranque rápido.
-- **Incidencia pendiente con la biblioteca grande**: la paginación no añade archivos. Bloque B sin implementar.
-- Próxima sesión: implementar y probar el bloque B (paginación).
+- Último commit subido: (pendiente de asignar) — *Paginación fiable y arranque rápido*. `origin/main` sincronizado (anterior = `ba2f794`).
+- Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas, reglas automáticas, marca inicial `untagged`, etiquetado múltiple con varias etiquetas, arranque rápido y paginación con biblioteca grande.
+- Sin cambios pendientes. Próxima sesión: esperar a que el usuario pida la siguiente mejora.
+- El usuario ha pedido además quitar los chips de etiquetas del visor a pantalla completa (los revisa desde el menú donde las pone). Cambio pequeño pendiente de hacer tras este commit.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
 - Regla: **no avanzar de paso sin que el usuario lo pida**; cada paso debe dejar la app funcionando.
@@ -19,7 +19,7 @@
 - Windows 11, Flutter **3.50.0 stable**, Dart 3.14.0, Android SDK 36.
 - Móvil de pruebas: Xiaomi `24095PCADG` (HyperOS/MIUI).
 - Git: rama `main`, remoto `https://github.com/ElRubio21091/GestorMultimediaRRM.git`.
-- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72` → `d08245e` → `390dcc3` → `b040fe3` → `7dc4930`.
+- Historial: `3ca6c31` → `f4175a2` → `c81771f` → `fffb1fe` → `e1989ee` → `70c7f92` (paso 4) → `cf62c9a` (paso 5/6) → `26ac0ec` (paso 7) → `664f0b0` (paso 8) → `eb728c9` → `20e0ec6` → `edac69d` → `b9f4e54` → `3512e0a` → `0ad7616` → `6babe72` → `d08245e` → `390dcc3` → `b040fe3` → `7dc4930` → `ba2f794` → (bloque B, pendiente de asignar).
 
 ## Dependencias
 
@@ -118,12 +118,14 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - La ficha individual usa el mismo camino (`addTagToMediaWithRules` delega en el lote), así reglas y limpieza de `untagged` son idénticas en ambos sitios.
 - Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` ✅, **`flutter test` → 8 pruebas ✅**, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
 
-## Arranque lento y paginación (bloque A probado y subido, B pendiente)
+## Arranque lento y paginación (probado y subido)
 
 - Causa del arranque lento: `MediaStorage.open()` llamaba siempre a `syncFilesystem()`, que calcula el SHA-256 de **todos** los archivos (vídeos incluidos), revisa miniaturas y hace `upsert` antes de `runApp`.
 - **Bloque A hecho**: `syncFilesystem()` solo se ejecuta una vez si la BD está vacía (migración antigua); se marca con el archivo `<documentos>/.library_synced`. Si la BD ya tiene datos, se marca sin escanear. Queda una acción manual en Ajustes → **Reparar biblioteca** (con confirmación) para registrar archivos metidos a mano.
-- **Bloque B pendiente**: la celda del spinner aparece siempre que `_hasMore`, así que no prueba que `_loadMore()` se dispare. Plan: botón visible «Cargar más», disparo por `NotificationListener<ScrollNotification>`, log de cursor/resultados, desactivar `_hasMore` cuando no haya más y protección contra carreras con `_reload()`.
-- Verificación del bloque A: `dart format lib test` ✅, `flutter analyze` ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido). **Probado por el usuario en el móvil: abre mucho más rápido.**
+- **Bloque B hecho**: la celda pasiva del spinner se cambia por un botón **«Cargar más»** (mientras carga sí muestra spinner), y la carga automática usa `NotificationListener<ScrollNotification>` con umbral 600. `_loadMore()` imprime por `debugPrint` el cursor `(date, id)` y cuántas filas devuelve; si vienen 0 muestra «No hay más archivos» y desactiva `_hasMore`. Se añade `_reloadGeneration` para descartar páginas en vuelo si cambian los filtros o se importa algo. El visor sigue usando el mismo `_loadMore` vía `onNearEnd`.
+- **Causa real encontrada gracias al error del móvil**: `Unsupported operation: cannot add to a fixed-length list`. `MediaDatabase.loadAll()` devolvía `.toList(growable: false)`; `_reload()` asignaba esa lista fija a `_allItems` y `_loadMore()` hacía `addAll()`. Lo mismo pasaba en `loadTagCatalog()`, dentro del gestor de etiquetas.
+- Arreglo: `loadAll()` y `loadTagCatalog()` devuelven listas crecibles, y `home_screen`/`tag_manager_screen` guardan `List.from(...)` como defensa. La instrumentación del `debugPrint` se conserva para futuras incidencias.
+- Verificación: `dart format lib test` ✅, `flutter analyze` ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido). **Probado por el usuario en el móvil con la biblioteca grande: abre mucho más rápido y la paginación carga más archivos correctamente.**
 
 ## Paso 8: copia de seguridad (probado por el usuario)
 
