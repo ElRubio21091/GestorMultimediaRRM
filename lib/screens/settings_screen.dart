@@ -156,6 +156,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
                 ListTile(
+                  leading: const Icon(Icons.folder_open_outlined),
+                  title: const Text('Reparar biblioteca'),
+                  subtitle: const Text(
+                    'Vuelve a registrar los archivos de la carpeta privada.',
+                  ),
+                  onTap: () async {
+                    final ok = await showDialog<bool>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        title: const Text('¿Reparar biblioteca?'),
+                        content: const Text(
+                          'Se volverán a registrar todos los archivos. '
+                          'Puede tardar si hay vídeos grandes.',
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () =>
+                                Navigator.of(dialogContext).pop(false),
+                            child: const Text('Cancelar'),
+                          ),
+                          FilledButton(
+                            onPressed: () =>
+                                Navigator.of(dialogContext).pop(true),
+                            child: const Text('Reparar'),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (ok != true || !mounted) return;
+                    try {
+                      final count = await widget.storage.syncFilesystem();
+                      if (!mounted) return;
+                      _message('$count archivos registrados');
+                    } catch (e) {
+                      if (!mounted) return;
+                      _message('No se pudo reparar: $e');
+                    }
+                  },
+                ),
+                ListTile(
                   leading: const Icon(Icons.lock_outline),
                   title: const Text('Bloquear ahora'),
                   subtitle: const Text(

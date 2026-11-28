@@ -101,6 +101,12 @@ class MediaDatabase {
     )
   ''');
 
+  /// Solo para decidir si hace falta el escaneo único de migración.
+  Future<bool> hasAnyMedia() async {
+    final rows = await _db.query('media', columns: ['id'], limit: 1);
+    return rows.isNotEmpty;
+  }
+
   /// Devuelve los elementos que cumplen todos los filtros, ordenados por fecha.
   ///
   /// Incluir = la imagen debe tener TODAS las etiquetas indicadas.

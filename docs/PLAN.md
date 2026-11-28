@@ -102,6 +102,8 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - `extrasFor()` evita el origen, duplicados y la recursión. Ejemplo: `vaporeon` → `pokemon` (franquicia) + `eeveelution` (normal).
 - No hay límite fijo de etiquetas; el buscador y el recorte de sugerencias de `TagInput` evitan que un catálogo grande haga la interfaz pesada.
 - Pruebas headless en `test/tag_rule_test.dart` (`flutter test`), útiles sin móvil.
+- Arranque: `syncFilesystem()` ya no corre en cada inicio; solo una vez si la BD está vacía, con marcador `.library_synced`. Reparación manual desde Ajustes.
+- Pendiente: hacer fiable la paginación (botón «Cargar más», `NotificationListener`, log del cursor y protección frente a `_reload()`).
 - Marca inicial: todo archivo **nuevo** importado recibe `untagged` (normal); los duplicados conservan sus etiquetas. Al añadir cualquier etiqueta real (o una automática) se quita `untagged`. No se aplica al restaurar copias.
 - Etiquetado múltiple: se pueden elegir varias etiquetas con su propio tipo antes de aplicarlas. `expandTagsWithRules()` + `addTagsToMediaBatch()` aplican todas las etiquetas y sus reglas en una sola transacción; la ficha individual usa el mismo camino.
 

@@ -47,10 +47,22 @@ class MediaStorage {
     final db = await MediaDatabase.open();
     final storage = MediaStorage._(docs, db);
 
-    // La primera vez que se abre esta versión, los archivos ya importados
-    // se registran en la BD para no perderlos al pasar del escaneo a SQLite.
-    await storage.syncFilesystem();
+    // El escaneo completo (hash de TODOS los archivos, vídeos incluidos) solo
+    // se hace una vez, para migrar instalaciones antiguas. Hacerlo en cada
+    // arranque retrasa mucho la apertura cuando hay bastantes archivos.
+    await storage._syncOnceOnFirstRun();
     return storage;
+  }
+
+  /// Registra los archivos existentes solo en una instalación antigua con
+  /// archivos en disco pero BD vacía. Si la BD ya tiene datos, marcamos y
+  /// listo: así la primera apertura tras actualizar tampoco se retrasa.
+  /// El marcador vive fuera de `media/`, así que nunca se escanea.
+  Future<void> _syncOnceOnFirstRun() async {
+    final marker = File(p.join(_docsDir.path, '.library_synced'));
+    if (await marker.exists()) return;
+    if (!await _db.hasAnyMedia()) await syncFilesystem();
+    await marker.writeAsString('v4\n');
   }
 
   /// Carpeta privada de la app (la usan también las copias de seguridad).
