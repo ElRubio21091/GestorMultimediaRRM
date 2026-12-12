@@ -3,15 +3,20 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../models/comic.dart';
 import '../models/media_item.dart';
 import '../services/media_storage.dart';
 import '../widgets/app_cover.dart';
+import '../widgets/comic_title_dialog.dart';
 import '../widgets/rule_editor.dart';
 import '../widgets/sheet_body.dart';
 import '../widgets/tag_input.dart';
 import 'comics_screen.dart';
 import 'picker_screen.dart';
 import 'viewer_screen.dart';
+
+/// Valor especial del selector de cómic para indicar «crear uno nuevo».
+const _newComicId = -1;
 
 const _dateFilterLabels = <DateFilter, String>{
   DateFilter.all: 'Cualquier fecha',
@@ -438,6 +443,166 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  /// Añade las imágenes y GIF seleccionados a un cómic existente o a uno
+  /// nuevo. Los vídeos no pueden ser páginas y se ignoran con un aviso.
+  Future<void> _addSelectionToComic() async {
+    final items = _selectedItems;
+    if (items.isEmpty) return;
+
+    final images = items
+        .where(
+          (item) => item.type == MediaType.image || item.type == MediaType.gif,
+        )
+        .toList(growable: false);
+    final skippedVideos = items.length - images.length;
+    if (images.isEmpty) {
+      _showMessage('Un cómic solo admite imágenes y GIF.');
+      return;
+    }
+
+    final comics = await widget.storage.loadComics();
+    if (!mounted) return;
+
+    final choice = await _pickComicForSelection(comics, images.length);
+    if (choice == null || !mounted) return;
+
+    int comicId;
+    String comicTitle;
+    if (choice == _newComicId) {
+      final title = await askComicTitle(
+        context,
+        title: 'Nuevo cómic',
+        action: 'Crear y añadir',
+      );
+      if (title == null || !mounted) return;
+      comicTitle = title;
+      comicId = await widget.storage.createComic(title);
+    } else {
+      comicId = choice;
+      comicTitle = 'el cómic';
+      for (final comic in comics) {
+        if (comic.id == choice) {
+          comicTitle = comic.title;
+          break;
+        }
+      }
+    }
+
+    final ids = images.map((item) => item.id).toList(growable: false);
+    final added = await widget.storage.addPagesToComic(comicId, ids);
+    if (!mounted) return;
+
+    _exitSelection();
+    await _reload();
+    if (!mounted) return;
+
+    final parts = <String>[
+      '$added ${added == 1 ? 'imagen añadida' : 'imágenes añadidas'} '
+          'a «$comicTitle»',
+    ];
+    final alreadyThere = ids.length - added;
+    if (alreadyThere > 0) {
+      parts.add(
+        '$alreadyThere '
+        '${alreadyThere == 1 ? 'ya estaba' : 'ya estaban'} en el cómic',
+      );
+    }
+    if (skippedVideos > 0) {
+      parts.add(
+        '$skippedVideos '
+        '${skippedVideos == 1 ? 'vídeo ignorado' : 'vídeos ignorados'}',
+      );
+    }
+    _showMessage(parts.join(' · '));
+  }
+
+  /// Hoja para elegir el cómic de destino. Devuelve su id, [_newComicId] para
+  /// crear uno nuevo, o null si se cancela.
+  Future<int?> _pickComicForSelection(List<Comic> comics, int count) {
+    return showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      builder: (sheetContext) {
+        final theme = Theme.of(sheetContext);
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.of(sheetContext).size.height * 0.7,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          count == 1
+                              ? 'Añadir 1 imagen a un cómic'
+                              : 'Añadir $count imágenes a un cómic',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                      IconButton(
+                        icon: const Icon(Icons.close),
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        tooltip: 'Cancelar',
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      ListTile(
+                        leading: const Icon(Icons.add),
+                        title: const Text('Crear un cómic nuevo'),
+                        subtitle: const Text(
+                          'Se creará y se añadirán las imágenes.',
+                        ),
+                        onTap: () =>
+                            Navigator.of(sheetContext).pop(_newComicId),
+                      ),
+                      const Divider(height: 1),
+                      if (comics.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'Todavía no hay cómics. Crea el primero.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      for (final comic in comics)
+                        ListTile(
+                          leading: const Icon(Icons.auto_stories_outlined),
+                          title: Text(
+                            comic.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          subtitle: Text(
+                            comic.pageCount == 1
+                                ? '1 página'
+                                : '${comic.pageCount} páginas',
+                          ),
+                          onTap: () => Navigator.of(sheetContext).pop(comic.id),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<bool> _confirm(String title, String text, String actionLabel) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -745,6 +910,18 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
         child: Row(
           children: [
+            Expanded(
+              child: InkWell(
+                onTap: count == 0 ? null : _addSelectionToComic,
+                child: const Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.auto_stories_outlined),
+                    Text('A cómic', style: TextStyle(fontSize: 11)),
+                  ],
+                ),
+              ),
+            ),
             Expanded(
               child: InkWell(
                 onTap: count == 0 ? null : _openBulkTagSheet,

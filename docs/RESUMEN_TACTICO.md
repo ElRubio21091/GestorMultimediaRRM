@@ -11,6 +11,8 @@
 - **Cómics, fase 2 probada, aprobada y subida** (`f44037f`): pantalla de cómics con lista, portada, creación, renombrado y borrado; acceso con el icono de libros en la barra superior.
 - **Cómics, fase 3 probada, aprobada y subida** (`a3f8ef1`): editor con páginas ordenables, añadir imágenes ya subidas, quitar páginas y etiquetar cada página.
 - **Cómics, fase 4 probada, aprobada y subida**: lector a pantalla completa con deslizamiento, zoom y GIF animados.
+- **Cómics, fase 5 descartada por el usuario**: no se importará directamente de la galería del móvil al cómic; basta con la biblioteca interna de la app.
+- **Cómics, fase 6 implementada y SIN COMMIT**: acción «A cómic» en la selección múltiple de la galería, con selector de cómic existente o creación al vuelo. Pendiente de que el usuario la pruebe en el móvil.
 - **RETOMAR si se quiere publicar:** guía completa en [README_PUBLICACION.md](README_PUBLICACION.md). Decisión: APK directo/GitHub Releases, gratis y sin cuentas; aparcado. La intención es publicar una **copia** del proyecto, no el original (el original se queda para uso personal). No se ha tocado nada de release.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
@@ -52,6 +54,7 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 | `lib/screens/comic_reader_screen.dart` | Lector del cómic a pantalla completa: deslizar, zoom y GIF |
 | `lib/screens/library_picker_screen.dart` | Selector de imágenes ya guardadas (solo imagen/GIF) para el cómic |
 | `lib/widgets/media_tag_sheet.dart` | Hoja de etiquetas por página, reutilizable fuera de la galería |
+| `lib/widgets/comic_title_dialog.dart` | Diálogo compartido para pedir el título de un cómic |
 | `lib/screens/picker_screen.dart` | Selector de galería del sistema (`photo_manager`) |
 | `lib/screens/viewer_screen.dart` | Visor: PageView, zoom, play/pausa y progreso de vídeo |
 | `lib/screens/lock_screen.dart` | Pantalla de PIN |
@@ -174,7 +177,7 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - **`ImportResult`** devuelve también el `hash`, para poder añadir a un cómic lo recién importado.
 - **Copia formato 5**: el manifest incluye `comics` (uid, título, fechas y páginas por hash) y exporta también las páginas ocultas; acepta v1-v5 y no duplica cómics con el mismo `uid`. El resumen muestra cuántos cómics entraron.
 - Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
-- Pendiente: fases 5 (importar directo), 6 («A cómic») y pruebas en móvil.
+- Pendiente: fase 7 (pruebas finales y cierre). La fase 5 (importar del móvil) se descartó por decisión del usuario.
 
 ## Cómics, fase 2 (implementada, pendiente de probar)
 
@@ -211,6 +214,20 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
   - En el editor, botón de reproducción en la barra superior cuando hay alguna página visible.
 - Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
 - Aprobada por el usuario y subida.
+
+## Cómics, fase 6 (implementada, pendiente de probar)
+
+- En la barra de acciones de la selección múltiple de la galería hay una acción nueva **«A cómic»**, la primera de las cinco.
+- Solo se añaden imágenes y GIF; si hay vídeos seleccionados se ignoran y se avisa en el mensaje final.
+- Al pulsarla se abre una hoja con:
+  - «Crear un cómic nuevo», que pide el título y crea el cómic antes de añadir.
+  - La lista de cómics existentes con título y número de páginas.
+- Las imágenes se añaden en el orden en que aparecen en la galería y al final del cómic.
+- El selector de título se extrajo a `lib/widgets/comic_title_dialog.dart` (`askComicTitle`) para compartirlo entre la lista de cómics y la galería. `ComicsScreen` usa ahora ese mismo diálogo.
+- Al terminar: se sale de la selección, se recarga la galería (las imágenes dejan de verse sueltas) y se muestra cuántas se añadieron o si algo se ignoró.
+- No se repiten páginas dentro del mismo cómic: `addPagesToComic` ya lo evita.
+- Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
+- No hacer commit hasta que el usuario pruebe y apruebe.
 
 ## Comandos útiles
 

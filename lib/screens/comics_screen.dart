@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/comic.dart';
 import '../services/media_storage.dart';
+import '../widgets/comic_title_dialog.dart';
 import 'comic_editor_screen.dart';
 import 'comic_reader_screen.dart';
 
@@ -50,22 +51,12 @@ class _ComicsScreenState extends State<ComicsScreen> {
     return count == 1 ? '1 página' : '$count páginas';
   }
 
-  /// Pide un título y devuelve el texto limpio, o null si se cancela.
-  Future<String?> _askTitle({
-    required String title,
-    required String action,
-    String initial = '',
-  }) async {
-    final result = await showDialog<String>(
-      context: context,
-      builder: (_) =>
-          _TitleDialog(title: title, action: action, initial: initial),
-    );
-    return (result == null || result.isEmpty) ? null : result;
-  }
-
   Future<void> _createComic() async {
-    final title = await _askTitle(title: 'Nuevo cómic', action: 'Crear');
+    final title = await askComicTitle(
+      context,
+      title: 'Nuevo cómic',
+      action: 'Crear',
+    );
     if (title == null || !mounted) return;
     await widget.storage.createComic(title);
     if (!mounted) return;
@@ -74,7 +65,8 @@ class _ComicsScreenState extends State<ComicsScreen> {
   }
 
   Future<void> _renameComic(Comic comic) async {
-    final title = await _askTitle(
+    final title = await askComicTitle(
+      context,
       title: 'Renombrar cómic',
       action: 'Guardar',
       initial: comic.title,
@@ -304,73 +296,6 @@ class _ComicsScreenState extends State<ComicsScreen> {
               itemCount: _comics.length,
               itemBuilder: (context, index) => _comicTile(_comics[index]),
             ),
-    );
-  }
-}
-
-/// Diálogo con su propio `TextEditingController`.
-///
-/// El controlador se destruye en `dispose()`, cuando el diálogo ya ha salido
-/// del árbol. Si se destruyera al completarse `showDialog`, el `TextField`
-/// todavía podría estar animándose y saltaría el assert `_dependents.isEmpty`.
-class _TitleDialog extends StatefulWidget {
-  const _TitleDialog({
-    required this.title,
-    required this.action,
-    required this.initial,
-  });
-
-  final String title;
-  final String action;
-  final String initial;
-
-  @override
-  State<_TitleDialog> createState() => _TitleDialogState();
-}
-
-class _TitleDialogState extends State<_TitleDialog> {
-  late final TextEditingController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initial);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final clean = _controller.text.trim();
-    if (clean.isEmpty) return;
-    Navigator.of(context).pop(clean);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        maxLength: 60,
-        textCapitalization: TextCapitalization.sentences,
-        decoration: const InputDecoration(
-          hintText: 'Título del cómic',
-          border: OutlineInputBorder(),
-        ),
-        onSubmitted: (_) => _submit(),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Cancelar'),
-        ),
-        FilledButton(onPressed: _submit, child: Text(widget.action)),
-      ],
     );
   }
 }
