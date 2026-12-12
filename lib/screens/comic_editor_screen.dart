@@ -4,6 +4,7 @@ import '../models/comic.dart';
 import '../models/media_item.dart';
 import '../services/media_storage.dart';
 import '../widgets/media_tag_sheet.dart';
+import 'comic_reader_screen.dart';
 import 'library_picker_screen.dart';
 
 /// Editor de un cómic: añadir páginas ya guardadas, ordenarlas, quitarlas y
@@ -123,6 +124,15 @@ class _ComicEditorScreenState extends State<ComicEditorScreen> {
       _pages.insert(newIndex, page);
     });
     _saveOrder();
+  }
+
+  Future<void> _readComic() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ComicReaderScreen(storage: widget.storage, comicId: widget.comicId),
+      ),
+    );
   }
 
   Future<void> _saveOrder() async {
@@ -260,6 +270,12 @@ class _ComicEditorScreenState extends State<ComicEditorScreen> {
           overflow: TextOverflow.ellipsis,
         ),
         actions: [
+          if (!_loading && _pages.any((page) => page.deletedAt == null))
+            IconButton(
+              icon: const Icon(Icons.play_circle_outline),
+              tooltip: 'Leer cómic',
+              onPressed: _readComic,
+            ),
           if (!_loading && _comic != null)
             IconButton(
               icon: const Icon(Icons.add_photo_alternate_outlined),

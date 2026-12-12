@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../models/comic.dart';
 import '../services/media_storage.dart';
 import 'comic_editor_screen.dart';
+import 'comic_reader_screen.dart';
 
 /// Lista de cómics: crear, renombrar y borrar.
 ///
@@ -128,6 +129,15 @@ class _ComicsScreenState extends State<ComicsScreen> {
     await _reload();
   }
 
+  Future<void> _readComic(Comic comic) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ComicReaderScreen(storage: widget.storage, comicId: comic.id),
+      ),
+    );
+  }
+
   Widget _cover(Comic comic) {
     final coverPath = comic.coverPath;
     if (coverPath == null) {
@@ -194,6 +204,12 @@ class _ComicsScreenState extends State<ComicsScreen> {
                   ],
                 ),
               ),
+              if (comic.pageCount > 0)
+                IconButton(
+                  icon: const Icon(Icons.play_circle_outline),
+                  tooltip: 'Leer cómic',
+                  onPressed: () => _readComic(comic),
+                ),
               PopupMenuButton<_ComicAction>(
                 tooltip: 'Opciones',
                 onSelected: (action) {
