@@ -7,7 +7,8 @@
 
 - Último commit subido: el más reciente de `git log` — *Visor limpio, Pendientes, GIF y reglas al crear tags*. `origin/main` sincronizado (anterior = `5fca37c`).
 - Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas, reglas automáticas, marca inicial `untagged`, etiquetado múltiple con varias etiquetas, arranque rápido y paginación con biblioteca grande.
-- **Cómics, fase 1 implementada y SIN COMMIT**: BD v5, modelo `Comic`, `TagKind.comic`, filtro de páginas ocultas, APIs de cómics y copia de seguridad v5. Pendiente de que el usuario la pruebe en el móvil; después seguirá la fase 2 (pantalla de cómics). También hay cambios de documentación sin commit.
+- **Cómics, fase 1 probada, aprobada y subida** (`778a8d3`): BD v5, modelo `Comic`, `TagKind.comic`, filtro de páginas ocultas, APIs de cómics y copia de seguridad v5.
+- **Cómics, fase 2 implementada y SIN COMMIT**: pantalla de cómics con lista, portada, creación, renombrado y borrado; acceso con el icono de libros en la barra superior. Pendiente de que el usuario la pruebe en el móvil.
 - **RETOMAR si se quiere publicar:** guía completa en [README_PUBLICACION.md](README_PUBLICACION.md). Decisión: APK directo/GitHub Releases, gratis y sin cuentas; aparcado. La intención es publicar una **copia** del proyecto, no el original (el original se queda para uso personal). No se ha tocado nada de release.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
@@ -43,7 +44,8 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 | `lib/services/thumbnail_service.dart` | Miniaturas 320 px en `media/thumbs/` (PNG imágenes/GIF, JPEG vídeo) |
 | `lib/services/auth_service.dart` | PIN SHA-256 con sal en `flutter_secure_storage` |
 | `android/.../VideoThumbChannel.kt` | `MethodChannel` con `MediaMetadataRetriever` para miniaturas de vídeo |
-| `lib/screens/home_screen.dart` | Cuadrícula con paginación, selección múltiple, chips de tipo, filtros, ficha de etiquetas, botón engranaje |
+| `lib/screens/home_screen.dart` | Cuadrícula con paginación, selección múltiple, chips de tipo, filtros, ficha de etiquetas, acceso a cómics y engranaje |
+| `lib/screens/comics_screen.dart` | Lista de cómics: portada, páginas, crear, renombrar y borrar |
 | `lib/screens/picker_screen.dart` | Selector de galería (`photo_manager`) |
 | `lib/screens/viewer_screen.dart` | Visor: PageView, zoom, play/pausa y progreso de vídeo |
 | `lib/screens/lock_screen.dart` | Pantalla de PIN |
@@ -166,7 +168,17 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - **`ImportResult`** devuelve también el `hash`, para poder añadir a un cómic lo recién importado.
 - **Copia formato 5**: el manifest incluye `comics` (uid, título, fechas y páginas por hash) y exporta también las páginas ocultas; acepta v1-v5 y no duplica cómics con el mismo `uid`. El resumen muestra cuántos cómics entraron.
 - Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
-- Pendiente: **fase 2** (pantalla de cómics), 3 (editor), 4 (lector), 5 (importar directo), 6 («A cómic») y pruebas en móvil. No hacer commit hasta que el usuario pruebe y apruebe.
+- Pendiente: fases 3 (editor), 4 (lector), 5 (importar directo), 6 («A cómic») y pruebas en móvil.
+
+## Cómics, fase 2 (implementada, pendiente de probar)
+
+- Nuevo `lib/screens/comics_screen.dart`: lista de cómics con portada (primera página visible), título y número de páginas; estado vacío con botón para crear.
+- Crear pide el título en un diálogo; renombrar reutiliza el mismo diálogo con el título actual; borrar pide confirmación y avisa de que las imágenes vuelven a la galería.
+- Acceso desde la galería con el icono `Icons.auto_stories_outlined` en la barra superior, a la izquierda de «Seleccionar varias». Al volver se recarga la galería.
+- Tocar un cómic muestra por ahora un aviso: el editor y el lector llegan en las fases 3 y 4.
+- **Arreglo tras prueba**: crear/renombrar lanzaba el assert `_dependents.isEmpty`. El `TextEditingController` se destruía al completarse `showDialog`, mientras el `TextField` aún existía durante la animación de salida. Ahora el diálogo es un `StatefulWidget` propio (`_TitleDialog`) y destruye el controlador en su `dispose()`.
+- Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
+- No hacer commit hasta que el usuario pruebe y apruebe.
 
 ## Comandos útiles
 

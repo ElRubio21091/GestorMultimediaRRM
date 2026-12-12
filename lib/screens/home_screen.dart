@@ -9,6 +9,7 @@ import '../widgets/app_cover.dart';
 import '../widgets/rule_editor.dart';
 import '../widgets/sheet_body.dart';
 import '../widgets/tag_input.dart';
+import 'comics_screen.dart';
 import 'picker_screen.dart';
 import 'viewer_screen.dart';
 
@@ -671,6 +672,17 @@ class _HomeScreenState extends State<HomeScreen> {
 
   // ---------- Interfaz ----------
 
+  Future<void> _openComics() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ComicsScreen(storage: widget.storage),
+      ),
+    );
+    if (!mounted) return;
+    // Al volver, recargamos por si la portada o las páginas han cambiado.
+    await _reload();
+  }
+
   AppBar _buildAppBar() {
     if (_selecting) {
       return AppBar(
@@ -694,6 +706,11 @@ class _HomeScreenState extends State<HomeScreen> {
     return AppBar(
       title: const Text('Gestor multimedia'),
       actions: [
+        IconButton(
+          icon: const Icon(Icons.auto_stories_outlined),
+          onPressed: _openComics,
+          tooltip: 'Cómics',
+        ),
         IconButton(
           icon: const Icon(Icons.checklist_outlined),
           onPressed: () => _enterSelection(null),
