@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
+import '../models/comic.dart';
 import '../models/media_item.dart';
 import '../models/tag_rule.dart';
 import 'database.dart';
@@ -19,13 +20,26 @@ class ImportResult {
   final bool duplicate; // true si ya lo teníamos guardado
   final String? error;
 
-  const ImportResult._(this.assetId, this.success, this.duplicate, this.error);
+  /// Hash con el que se guardó en `media`. Permite añadir la imagen a un
+  /// cómic justo después de importarla. Es null si la importación falló.
+  final String? hash;
 
-  factory ImportResult.ok(String assetId, {required bool duplicate}) =>
-      ImportResult._(assetId, true, duplicate, null);
+  const ImportResult._(
+    this.assetId,
+    this.success,
+    this.duplicate,
+    this.error,
+    this.hash,
+  );
+
+  factory ImportResult.ok(
+    String assetId, {
+    required bool duplicate,
+    required String hash,
+  }) => ImportResult._(assetId, true, duplicate, null, hash);
 
   factory ImportResult.failure(String assetId, String error) =>
-      ImportResult._(assetId, false, false, error);
+      ImportResult._(assetId, false, false, error, null);
 }
 
 /// Gestiona la carpeta privada de la app y su base de datos.
@@ -62,7 +76,7 @@ class MediaStorage {
     final marker = File(p.join(_docsDir.path, '.library_synced'));
     if (await marker.exists()) return;
     if (!await _db.hasAnyMedia()) await syncFilesystem();
-    await marker.writeAsString('v4\n');
+    await marker.writeAsString('v5\n');
   }
 
   /// Carpeta privada de la app (la usan también las copias de seguridad).
@@ -157,6 +171,7 @@ class MediaStorage {
     Set<String> includeTags = const <String>{},
     Set<String> excludeTags = const <String>{},
     MediaTrashFilter trash = MediaTrashFilter.active,
+    bool includeComicPages = false,
     int? limit,
     DateTime? beforeDate,
     String? beforeId,
@@ -166,6 +181,7 @@ class MediaStorage {
     includeTags: includeTags,
     excludeTags: excludeTags,
     trash: trash,
+    includeComicPages: includeComicPages,
     limit: limit,
     beforeDate: beforeDate,
     beforeId: beforeId,
@@ -181,7 +197,11 @@ class MediaStorage {
   /// Borra definitivamente: primero la BD y luego archivo + miniatura.
   Future<void> deletePermanently(List<String> ids) async {
     if (ids.isEmpty) return;
-    final all = await _db.loadAll(trash: MediaTrashFilter.trashed, limit: null);
+    final all = await _db.loadAll(
+      trash: MediaTrashFilter.trashed,
+      includeComicPages: true,
+      limit: null,
+    );
     final wanted = ids.toSet();
     final victims = all.where((item) => wanted.contains(item.id)).toList();
     await _db.removePermanently(ids);
@@ -245,6 +265,64 @@ class MediaStorage {
       _db.clearUntagged(mediaIds);
 
   Future<void> deleteTagGlobally(String tag) => _db.deleteTagGlobally(tag);
+
+  // ---------- Cómics ----------
+
+  Future<List<Comic>> loadComics() => _db.loadComics();
+
+  Future<Comic?> loadComic(int comicId) => _db.loadComic(comicId);
+
+  Future<int> createComic(
+    String title, {
+    String? uid,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) => _db.createComic(
+    title,
+    uid: uid,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+  );
+
+  Future<void> renameComic(int comicId, String title) =>
+      _db.renameComic(comicId, title);
+
+  Future<List<MediaItem>> loadComicPages(
+    int comicId, {
+    bool includeTrashed = true,
+  }) => _db.loadComicPages(comicId, includeTrashed: includeTrashed);
+
+  Future<int> addPagesToComic(int comicId, Iterable<String> mediaIds) =>
+      _db.addPagesToComic(comicId, mediaIds);
+
+  Future<void> removePageFromComic(int comicId, String mediaId) =>
+      _db.removePageFromComic(comicId, mediaId);
+
+  Future<void> reorderComicPages(int comicId, List<String> orderedMediaIds) =>
+      _db.reorderComicPages(comicId, orderedMediaIds);
+
+  Future<void> deleteComic(int comicId) => _db.deleteComic(comicId);
+
+  Future<List<int>> comicIdsForMedia(String mediaId) =>
+      _db.comicIdsForMedia(mediaId);
+
+  Future<bool> comicUidExists(String uid) => _db.comicUidExists(uid);
+
+  Future<bool> mediaExists(String mediaId) => _db.mediaExists(mediaId);
+
+  Future<int> restoreComic({
+    required String uid,
+    required String title,
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    required List<String> mediaIds,
+  }) => _db.restoreComic(
+    uid: uid,
+    title: title,
+    createdAt: createdAt,
+    updatedAt: updatedAt,
+    mediaIds: mediaIds,
+  );
 
   /// Alta manual: aplica la regla de la etiqueta una sola vez. Las copias
   /// importadas usan [restoreMedia] y no pasan por aquí.
@@ -324,7 +402,11 @@ class MediaStorage {
         await _db.addTagToMedia(sourceHash, untaggedTag, TagKind.normal);
       }
 
-      return ImportResult.ok(asset.id, duplicate: alreadyThere);
+      return ImportResult.ok(
+        asset.id,
+        duplicate: alreadyThere,
+        hash: sourceHash,
+      );
     } catch (e) {
       try {
         if (partFile != null && await partFile.exists()) {

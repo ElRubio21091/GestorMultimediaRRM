@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../models/comic.dart';
 import '../models/media_item.dart';
 import '../models/tag_rule.dart';
 
@@ -13,7 +14,8 @@ enum MediaTrashFilter { active, trashed }
 ///
 /// Tablas:
 ///  - media: un archivo importado (id = hash SHA-256 del contenido).
-///  - tags: etiquetas creadas por el usuario, con tipo (normal/franquicia/personaje).
+///  - tags: etiquetas creadas por el usuario, con tipo
+///    (normal/franquicia/personaje/cómic).
 ///  - media_tags: relación N:M entre media y tags.
 class MediaDatabase {
   MediaDatabase._(this._db);
@@ -21,8 +23,24 @@ class MediaDatabase {
   final Database _db;
 
   static const dbName = 'gestor_multimedia.db';
-  // v2 añade tags.kind; v3 añade media.deleted_at; v4 añade tag_rules.
-  static const dbVersion = 4;
+  // v2 añade tags.kind; v3 añade media.deleted_at; v4 añade tag_rules;
+  // v5 añade comics y comic_pages.
+  static const dbVersion = 5;
+
+  /// Consulta común para listar cómics con su portada y páginas visibles.
+  static const _comicSelect = '''
+    SELECT c.id, c.uid, c.title, c.created_at, c.updated_at,
+      (SELECT COUNT(*)
+         FROM comic_pages cp
+         JOIN media m ON m.id = cp.media_id
+        WHERE cp.comic_id = c.id AND m.deleted_at IS NULL) AS page_count,
+      (SELECT COALESCE(m.thumbnail_path, m.relative_path)
+         FROM comic_pages cp
+         JOIN media m ON m.id = cp.media_id
+        WHERE cp.comic_id = c.id AND m.deleted_at IS NULL
+        ORDER BY cp.position ASC LIMIT 1) AS cover_path
+    FROM comics c
+  ''';
 
   static Future<MediaDatabase> open() async {
     final dbPath = p.join(await getDatabasesPath(), dbName);
@@ -48,6 +66,9 @@ class MediaDatabase {
         }
         if (oldVersion < 4) {
           await _createTagRulesTable(db);
+        }
+        if (oldVersion < 5) {
+          await _createComicTables(db);
         }
       },
     );
@@ -90,6 +111,35 @@ class MediaDatabase {
       )
     ''');
     await _createTagRulesTable(db);
+    await _createComicTables(db);
+  }
+
+  /// Cómics y sus páginas ordenadas. La relación apunta a `media`; no se
+  /// duplican archivos. El índice sirve para leer y reordenar por posición.
+  static Future<void> _createComicTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS comics (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        uid TEXT NOT NULL UNIQUE,
+        title TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS comic_pages (
+        comic_id INTEGER NOT NULL,
+        media_id TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        PRIMARY KEY (comic_id, media_id),
+        FOREIGN KEY (comic_id) REFERENCES comics(id) ON DELETE CASCADE,
+        FOREIGN KEY (media_id) REFERENCES media(id) ON DELETE CASCADE
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS comic_pages_order_idx '
+      'ON comic_pages(comic_id, position)',
+    );
   }
 
   /// Reglas «al añadir X, añadir también Y y Z». Se guarda el origen ya
@@ -111,12 +161,15 @@ class MediaDatabase {
   ///
   /// Incluir = la imagen debe tener TODAS las etiquetas indicadas.
   /// Excluir = la imagen no debe tener NINGUNA de las indicadas.
+  /// Por defecto las páginas de cómics se ocultan de la galería; se pueden
+  /// incluir para el selector del cómic y para exportar la copia de seguridad.
   Future<List<MediaItem>> loadAll({
     MediaType? type,
     DateTime? since,
     Set<String> includeTags = const <String>{},
     Set<String> excludeTags = const <String>{},
     MediaTrashFilter trash = MediaTrashFilter.active,
+    bool includeComicPages = false,
     int? limit,
     DateTime? beforeDate,
     String? beforeId,
@@ -129,6 +182,12 @@ class MediaDatabase {
           ? 'deleted_at IS NULL'
           : 'deleted_at IS NOT NULL',
     );
+    if (!includeComicPages) {
+      conditions.add(
+        'NOT EXISTS ('
+        'SELECT 1 FROM comic_pages cp WHERE cp.media_id = media.id)',
+      );
+    }
     if (type != null) {
       conditions.add('type = ?');
       args.add(type.name);
@@ -190,8 +249,12 @@ class MediaDatabase {
   }
 
   /// Página de la papelera (mismo orden y filtros que la galería).
-  Future<List<MediaItem>> loadTrashed({int? limit}) =>
-      loadAll(trash: MediaTrashFilter.trashed, limit: limit);
+  /// Incluye las páginas de cómics: si no, no se podrían restaurar ni borrar.
+  Future<List<MediaItem>> loadTrashed({int? limit}) => loadAll(
+    trash: MediaTrashFilter.trashed,
+    includeComicPages: true,
+    limit: limit,
+  );
 
   /// Mueve a la papelera (o la devuelve) sin tocar los archivos en disco.
   Future<void> setTrashed(List<String> ids, {required bool trashed}) async {
@@ -251,7 +314,7 @@ class MediaDatabase {
     TagKind kind = TagKind.normal,
   ]) async {
     final name = _normalizeTag(rawTag);
-    if (name.isEmpty) return;
+    if (name.isEmpty || name == comicTag) return;
 
     await _db.transaction((txn) async {
       final tagId = await _ensureTagId(txn, name, kind);
@@ -285,7 +348,10 @@ class MediaDatabase {
           _decodeExtras(row['extras_json'] as String?),
         ),
     };
-    final expanded = expandTagsWithRules(entries, rules);
+    final expanded = expandTagsWithRules(
+      entries,
+      rules,
+    ).where((tag) => tag.name != comicTag).toList();
     if (expanded.isEmpty) return;
 
     await _db.transaction((txn) async {
@@ -347,7 +413,9 @@ class MediaDatabase {
 
   /// Crea una etiqueta suelta desde el gestor, sin asociarla a ningún archivo.
   Future<void> createTag(String rawTag, TagKind kind) async {
-    await _db.transaction((txn) => _ensureTagId(txn, rawTag, kind));
+    final name = _normalizeTag(rawTag);
+    if (name.isEmpty || name == comicTag) return;
+    await _db.transaction((txn) => _ensureTagId(txn, name, kind));
   }
 
   /// Devuelve el id de la etiqueta, creándola o promoviéndola si hace falta.
@@ -359,11 +427,21 @@ class MediaDatabase {
   ) async {
     final name = _normalizeTag(rawTag);
     if (name.isEmpty) return null;
+    final effectiveKind = name == comicTag ? TagKind.comic : kind;
     await txn.insert('tags', {
       'name': name,
-      'kind': kind.name,
+      'kind': effectiveKind.name,
     }, conflictAlgorithm: ConflictAlgorithm.ignore);
-    if (kind != TagKind.normal) {
+    if (name == comicTag) {
+      // La etiqueta reservada siempre conserva su tipo, aunque alguien la
+      // hubiera cambiado antes de existir esta función.
+      await txn.update(
+        'tags',
+        {'kind': TagKind.comic.name},
+        where: 'name = ?',
+        whereArgs: [name],
+      );
+    } else if (kind != TagKind.normal) {
       await txn.update(
         'tags',
         {'kind': kind.name},
@@ -385,7 +463,7 @@ class MediaDatabase {
   /// y mantiene coherentes las copias que aparecen en las reglas.
   Future<void> setTagKind(String rawTag, TagKind kind) async {
     final name = _normalizeTag(rawTag);
-    if (name.isEmpty) return;
+    if (name.isEmpty || name == comicTag) return;
     await _db.transaction((txn) async {
       await txn.update(
         'tags',
@@ -486,11 +564,11 @@ class MediaDatabase {
   /// se pueda ver y cambiar su tipo antes de usarla.
   Future<void> saveTagRule(String rawSource, List<TagEntry> extras) async {
     final source = _normalizeTag(rawSource);
-    if (source.isEmpty) return;
+    if (source.isEmpty || source == comicTag) return;
     final unique = <String, TagEntry>{};
     for (final extra in extras) {
       final name = _normalizeTag(extra.name);
-      if (name.isEmpty || name == source) continue;
+      if (name.isEmpty || name == source || name == comicTag) continue;
       unique[name] = TagEntry(name, extra.kind);
     }
     await _db.transaction((txn) async {
@@ -535,7 +613,7 @@ class MediaDatabase {
   /// y limpia cualquier regla donde apareciera como origen o como extra.
   Future<void> deleteTagGlobally(String rawTag) async {
     final name = _normalizeTag(rawTag);
-    if (name.isEmpty) return;
+    if (name.isEmpty || name == comicTag) return;
     await _db.transaction((txn) async {
       await txn.delete('tags', where: 'name = ?', whereArgs: [name]);
       await txn.delete('tag_rules', where: 'source_tag = ?', whereArgs: [name]);
@@ -563,6 +641,374 @@ class MediaDatabase {
         }
       }
     });
+  }
+
+  // ---------- Cómics ----------
+
+  /// Lista de cómics, del más reciente al más antiguo. La portada es la
+  /// primera página visible; si no hay páginas visibles, queda en null.
+  Future<List<Comic>> loadComics() async {
+    final rows = await _db.rawQuery(
+      '$_comicSelect ORDER BY c.updated_at DESC, c.id DESC',
+    );
+    return rows.map(_toComic).toList(growable: false);
+  }
+
+  /// Un cómic concreto, o null si ya no existe.
+  Future<Comic?> loadComic(int comicId) async {
+    final rows = await _db.rawQuery('$_comicSelect WHERE c.id = ? LIMIT 1', [
+      comicId,
+    ]);
+    return rows.isEmpty ? null : _toComic(rows.first);
+  }
+
+  /// Crea un cómic vacío y devuelve su id. El uid se puede fijar al restaurar
+  /// una copia; en altas normales se genera solo.
+  Future<int> createComic(
+    String title, {
+    String? uid,
+    DateTime? createdAt,
+    DateTime? updatedAt,
+  }) async {
+    final now = DateTime.now();
+    final cleanTitle = title.trim().isEmpty ? 'Cómic' : title.trim();
+    return _db.insert('comics', {
+      'uid': uid ?? newComicUid(),
+      'title': cleanTitle,
+      'created_at': (createdAt ?? now).millisecondsSinceEpoch,
+      'updated_at': (updatedAt ?? now).millisecondsSinceEpoch,
+    });
+  }
+
+  Future<void> renameComic(int comicId, String title) async {
+    final cleanTitle = title.trim();
+    if (cleanTitle.isEmpty) return;
+    await _db.update(
+      'comics',
+      {
+        'title': cleanTitle,
+        'updated_at': DateTime.now().millisecondsSinceEpoch,
+      },
+      where: 'id = ?',
+      whereArgs: [comicId],
+    );
+  }
+
+  /// Páginas ordenadas del cómic. Por defecto incluye también las que están
+  /// en la papelera para no perder su posición; el lector puede filtrarlas.
+  Future<List<MediaItem>> loadComicPages(
+    int comicId, {
+    bool includeTrashed = true,
+  }) async {
+    final conditions = <String>['cp.comic_id = ?'];
+    final args = <Object?>[comicId];
+    if (!includeTrashed) {
+      conditions.add('media.deleted_at IS NULL');
+    }
+    final rows = await _db.rawQuery('''
+      SELECT media.*
+      FROM comic_pages cp
+      JOIN media ON media.id = cp.media_id
+      WHERE ${conditions.join(' AND ')}
+      ORDER BY cp.position ASC, cp.media_id ASC
+    ''', args);
+
+    final ids = rows.map((row) => row['id'] as String).toSet();
+    final tagsByMedia = await _loadTagsByMedia(ids);
+    final kindsByTag = await _loadTagKinds();
+    return rows
+        .map(
+          (row) => _toMediaItem(
+            row,
+            tagsByMedia[row['id']] ?? const <String>[],
+            kindsByTag,
+          ),
+        )
+        .toList();
+  }
+
+  /// Añade imágenes al final del cómic, sin repetir las que ya están.
+  /// Devuelve cuántas se han añadido de verdad.
+  Future<int> addPagesToComic(int comicId, Iterable<String> mediaIds) async {
+    final ids = mediaIds.toList();
+    if (ids.isEmpty) return 0;
+
+    var added = 0;
+    await _db.transaction((txn) async {
+      final maxRows = await txn.rawQuery(
+        'SELECT COALESCE(MAX(position), -1) AS max_pos '
+        'FROM comic_pages WHERE comic_id = ?',
+        [comicId],
+      );
+      var position = ((maxRows.first['max_pos'] as int?) ?? -1) + 1;
+
+      for (final mediaId in ids) {
+        final existing = await txn.query(
+          'comic_pages',
+          columns: ['media_id'],
+          where: 'comic_id = ? AND media_id = ?',
+          whereArgs: [comicId, mediaId],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) continue;
+
+        final mediaRows = await txn.query(
+          'media',
+          columns: ['id'],
+          where: 'id = ?',
+          whereArgs: [mediaId],
+          limit: 1,
+        );
+        if (mediaRows.isEmpty) continue;
+
+        await txn.insert('comic_pages', {
+          'comic_id': comicId,
+          'media_id': mediaId,
+          'position': position,
+        });
+        await _attachComicTag(txn, mediaId);
+        position++;
+        added++;
+      }
+
+      if (added > 0) await _touchComic(txn, comicId);
+    });
+    return added;
+  }
+
+  /// Quita una página del cómic, renumera las restantes y retira la etiqueta
+  /// reservada si esa imagen ya no pertenece a ningún otro cómic.
+  Future<void> removePageFromComic(int comicId, String mediaId) async {
+    await _db.transaction((txn) async {
+      final removed = await txn.delete(
+        'comic_pages',
+        where: 'comic_id = ? AND media_id = ?',
+        whereArgs: [comicId, mediaId],
+      );
+      if (removed == 0) return;
+
+      await _removeComicTagIfOrphan(txn, mediaId);
+
+      final rows = await txn.query(
+        'comic_pages',
+        columns: ['media_id'],
+        where: 'comic_id = ?',
+        whereArgs: [comicId],
+        orderBy: 'position ASC, media_id ASC',
+      );
+      for (var i = 0; i < rows.length; i++) {
+        await txn.update(
+          'comic_pages',
+          {'position': i},
+          where: 'comic_id = ? AND media_id = ?',
+          whereArgs: [comicId, rows[i]['media_id']],
+        );
+      }
+      await _touchComic(txn, comicId);
+    });
+  }
+
+  /// Guarda un orden nuevo. La lista debe contener exactamente las mismas
+  /// páginas que el cómic; si no, se rechaza para no corromper el orden.
+  Future<void> reorderComicPages(
+    int comicId,
+    List<String> orderedMediaIds,
+  ) async {
+    await _db.transaction((txn) async {
+      final rows = await txn.query(
+        'comic_pages',
+        columns: ['media_id'],
+        where: 'comic_id = ?',
+        whereArgs: [comicId],
+        orderBy: 'position ASC, media_id ASC',
+      );
+      final current = rows.map((row) => row['media_id'] as String).toSet();
+      final wanted = orderedMediaIds.toSet();
+      if (current.length != wanted.length ||
+          orderedMediaIds.length != wanted.length ||
+          !current.containsAll(wanted)) {
+        throw ArgumentError(
+          'El nuevo orden no coincide con las páginas del cómic.',
+        );
+      }
+
+      for (var i = 0; i < orderedMediaIds.length; i++) {
+        await txn.update(
+          'comic_pages',
+          {'position': i},
+          where: 'comic_id = ? AND media_id = ?',
+          whereArgs: [comicId, orderedMediaIds[i]],
+        );
+      }
+      await _touchComic(txn, comicId);
+    });
+  }
+
+  /// Borra el cómic y sus relaciones. Las imágenes NO se borran: vuelven a la
+  /// galería y pierden la etiqueta reservada si no están en otro cómic.
+  Future<void> deleteComic(int comicId) async {
+    await _db.transaction((txn) async {
+      final rows = await txn.query(
+        'comic_pages',
+        columns: ['media_id'],
+        where: 'comic_id = ?',
+        whereArgs: [comicId],
+      );
+      final mediaIds = rows.map((row) => row['media_id'] as String).toSet();
+
+      // ON DELETE CASCADE elimina comic_pages al borrar el cómic.
+      await txn.delete('comics', where: 'id = ?', whereArgs: [comicId]);
+      for (final mediaId in mediaIds) {
+        await _removeComicTagIfOrphan(txn, mediaId);
+      }
+    });
+  }
+
+  /// Cómics a los que pertenece una imagen. Sirve para marcarla como
+  /// «En otro cómic» en el selector y para decidir si se quita la etiqueta.
+  Future<List<int>> comicIdsForMedia(String mediaId) async {
+    final rows = await _db.query(
+      'comic_pages',
+      columns: ['comic_id'],
+      where: 'media_id = ?',
+      whereArgs: [mediaId],
+      orderBy: 'comic_id ASC',
+    );
+    return rows.map((row) => row['comic_id'] as int).toList(growable: false);
+  }
+
+  Future<bool> comicUidExists(String uid) async {
+    final rows = await _db.query(
+      'comics',
+      columns: ['id'],
+      where: 'uid = ?',
+      whereArgs: [uid],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  Future<bool> mediaExists(String mediaId) async {
+    final rows = await _db.query(
+      'media',
+      columns: ['id'],
+      where: 'id = ?',
+      whereArgs: [mediaId],
+      limit: 1,
+    );
+    return rows.isNotEmpty;
+  }
+
+  /// Restaura un cómic de una copia de seguridad. Si el uid ya existe, no se
+  /// duplica. Las páginas que falten se omiten y se devuelve cuántas entraron.
+  Future<int> restoreComic({
+    required String uid,
+    required String title,
+    required DateTime createdAt,
+    required DateTime updatedAt,
+    required List<String> mediaIds,
+  }) async {
+    if (await comicUidExists(uid)) return 0;
+    final cleanTitle = title.trim().isEmpty ? 'Cómic' : title.trim();
+    var added = 0;
+
+    await _db.transaction((txn) async {
+      final comicId = await txn.insert('comics', {
+        'uid': uid,
+        'title': cleanTitle,
+        'created_at': createdAt.millisecondsSinceEpoch,
+        'updated_at': updatedAt.millisecondsSinceEpoch,
+      });
+
+      var position = 0;
+      for (final mediaId in mediaIds) {
+        final mediaRows = await txn.query(
+          'media',
+          columns: ['id'],
+          where: 'id = ?',
+          whereArgs: [mediaId],
+          limit: 1,
+        );
+        if (mediaRows.isEmpty) continue;
+
+        final existing = await txn.query(
+          'comic_pages',
+          columns: ['media_id'],
+          where: 'comic_id = ? AND media_id = ?',
+          whereArgs: [comicId, mediaId],
+          limit: 1,
+        );
+        if (existing.isNotEmpty) continue;
+
+        await txn.insert('comic_pages', {
+          'comic_id': comicId,
+          'media_id': mediaId,
+          'position': position,
+        });
+        await _attachComicTag(txn, mediaId);
+        position++;
+        added++;
+      }
+    });
+    return added;
+  }
+
+  Future<void> _touchComic(DatabaseExecutor txn, int comicId) => txn.update(
+    'comics',
+    {'updated_at': DateTime.now().millisecondsSinceEpoch},
+    where: 'id = ?',
+    whereArgs: [comicId],
+  );
+
+  /// Crea/actualiza la etiqueta reservada y la asocia a la imagen.
+  Future<void> _attachComicTag(DatabaseExecutor txn, String mediaId) async {
+    final tagId = await _ensureTagId(txn, comicTag, TagKind.comic);
+    if (tagId == null) return;
+    await txn.insert('media_tags', {
+      'media_id': mediaId,
+      'tag_id': tagId,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+  }
+
+  /// Quita `comic` de la imagen solo si ya no pertenece a ningún cómic.
+  Future<void> _removeComicTagIfOrphan(
+    DatabaseExecutor txn,
+    String mediaId,
+  ) async {
+    final others = await txn.query(
+      'comic_pages',
+      columns: ['comic_id'],
+      where: 'media_id = ?',
+      whereArgs: [mediaId],
+      limit: 1,
+    );
+    if (others.isNotEmpty) return;
+
+    final rows = await txn.query(
+      'tags',
+      columns: ['id'],
+      where: 'name = ?',
+      whereArgs: [comicTag],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+    await txn.delete(
+      'media_tags',
+      where: 'media_id = ? AND tag_id = ?',
+      whereArgs: [mediaId, rows.first['id'] as int],
+    );
+  }
+
+  Comic _toComic(Map<String, Object?> row) {
+    return Comic(
+      id: row['id'] as int,
+      uid: row['uid'] as String,
+      title: row['title'] as String,
+      createdAt: DateTime.fromMillisecondsSinceEpoch(row['created_at'] as int),
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(row['updated_at'] as int),
+      pageCount: (row['page_count'] as int?) ?? 0,
+      coverPath: row['cover_path'] as String?,
+    );
   }
 
   List<TagEntry> _decodeExtras(String? raw) {
@@ -598,6 +1044,9 @@ class MediaDatabase {
       WHERE franchise_tag.name = ?
         AND franchise_tag.kind = 'franchise'
         AND character_tag.kind = 'character'
+        AND NOT EXISTS (
+          SELECT 1 FROM comic_pages cp WHERE cp.media_id = mf.media_id
+        )
       ORDER BY character_tag.name COLLATE NOCASE
     ''',
       [franchise],
@@ -608,6 +1057,7 @@ class MediaDatabase {
   /// Quita la asociación, pero conserva la etiqueta en la tabla tags.
   Future<void> removeTagFromMedia(String mediaId, String rawTag) async {
     final name = _normalizeTag(rawTag);
+    if (name.isEmpty || name == comicTag) return;
     final rows = await _db.query(
       'tags',
       columns: ['id'],

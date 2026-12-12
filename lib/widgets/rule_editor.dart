@@ -46,12 +46,14 @@ class _RuleEditorState extends State<RuleEditor> {
   IconData _iconFor(TagKind kind) => switch (kind) {
     TagKind.franchise => Icons.movie_outlined,
     TagKind.character => Icons.person_outline,
+    TagKind.comic => Icons.auto_stories_outlined,
     TagKind.normal => Icons.label_outline,
   };
 
   Color _colorFor(TagKind kind) => switch (kind) {
     TagKind.franchise => Colors.deepPurple,
     TagKind.character => Colors.green,
+    TagKind.comic => Colors.orange,
     TagKind.normal => Theme.of(context).colorScheme.outline,
   };
 
@@ -123,11 +125,12 @@ class _RuleEditorState extends State<RuleEditor> {
           spacing: 6,
           children: [
             for (final value in TagKind.values)
-              ChoiceChip(
-                label: Text(value.label),
-                selected: _extraKind == value,
-                onSelected: (_) => setState(() => _extraKind = value),
-              ),
+              if (value != TagKind.comic)
+                ChoiceChip(
+                  label: Text(value.label),
+                  selected: _extraKind == value,
+                  onSelected: (_) => setState(() => _extraKind = value),
+                ),
           ],
         ),
         const SizedBox(height: 8),

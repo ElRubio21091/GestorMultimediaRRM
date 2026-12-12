@@ -126,6 +126,7 @@ class _BackupScreenState extends State<BackupScreen> {
         _status =
             'Restaurados: ${summary.restored} · '
             'Ya existían: ${summary.duplicates} · '
+            'Cómics: ${summary.comics} · '
             'Errores: ${summary.errors.length}';
       });
       if (summary.errors.isNotEmpty) {

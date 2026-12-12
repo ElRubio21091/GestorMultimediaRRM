@@ -1,6 +1,10 @@
 /// Etiqueta inicial que se pone a todo archivo recién importado.
 const untaggedTag = 'untagged';
 
+/// Etiqueta reservada que marca las imágenes que pertenecen a algún cómic.
+/// No se añade ni se quita a mano: la gestiona el propio cómic.
+const comicTag = 'comic';
+
 /// Tipos de contenido que guarda la app.
 enum MediaType { image, video, gif }
 
@@ -9,13 +13,14 @@ enum DateFilter { all, today, last7, last30, thisYear }
 
 /// Clase de una etiqueta. Ninguna es obligatoria: una foto de un perro
 /// puede tener solo etiquetas normales (o ninguna).
-enum TagKind { normal, franchise, character }
+enum TagKind { normal, franchise, character, comic }
 
 extension TagKindLabel on TagKind {
   String get label => switch (this) {
     TagKind.normal => 'Normal',
     TagKind.franchise => 'Franquicia',
     TagKind.character => 'Personaje',
+    TagKind.comic => 'Cómic',
   };
 }
 

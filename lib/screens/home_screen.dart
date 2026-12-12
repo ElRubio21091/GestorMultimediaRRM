@@ -98,7 +98,9 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {
       _allItems = List<MediaItem>.from(items);
       _hasMore = items.length == _pageSize;
-      _allTags = tags;
+      // La etiqueta reservada de cómics no se ofrece en filtros ni
+      // sugerencias: sus páginas están ocultas de la galería.
+      _allTags = tags.where((tag) => tag != comicTag).toList();
       _tagKinds = kinds;
       _selectedIds.clear();
       _loadingMore = false;
@@ -153,7 +155,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final kinds = await widget.storage.loadTagKinds();
     if (!mounted) return;
     setState(() {
-      _allTags = tags;
+      _allTags = tags.where((tag) => tag != comicTag).toList();
       _tagKinds = kinds;
     });
   }
@@ -213,12 +215,14 @@ class _HomeScreenState extends State<HomeScreen> {
   Color _tagColor(String tag) => switch (_tagKinds[tag] ?? TagKind.normal) {
     TagKind.franchise => Colors.deepPurple,
     TagKind.character => Colors.teal,
+    TagKind.comic => Colors.orange,
     TagKind.normal => Colors.blueGrey,
   };
 
   IconData _kindIcon(TagKind kind) => switch (kind) {
     TagKind.franchise => Icons.category_outlined,
     TagKind.character => Icons.person_outline,
+    TagKind.comic => Icons.auto_stories_outlined,
     TagKind.normal => Icons.label_outline,
   };
 
@@ -235,17 +239,18 @@ class _HomeScreenState extends State<HomeScreen> {
         title: Text('Tipo de «$tag»'),
         children: [
           for (final kind in TagKind.values)
-            SimpleDialogOption(
-              onPressed: () => Navigator.of(dialogContext).pop(kind),
-              child: Row(
-                children: [
-                  Icon(_kindIcon(kind)),
-                  const SizedBox(width: 12),
-                  Text(kind.label),
-                  if (kind == current) const Icon(Icons.check),
-                ],
+            if (kind != TagKind.comic)
+              SimpleDialogOption(
+                onPressed: () => Navigator.of(dialogContext).pop(kind),
+                child: Row(
+                  children: [
+                    Icon(_kindIcon(kind)),
+                    const SizedBox(width: 12),
+                    Text(kind.label),
+                    if (kind == current) const Icon(Icons.check),
+                  ],
+                ),
               ),
-            ),
         ],
       ),
     );
@@ -521,12 +526,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     spacing: 6,
                     children: [
                       for (final value in TagKind.values)
-                        ChoiceChip(
-                          label: Text(value.label),
-                          avatar: Icon(_kindIcon(value), size: 16),
-                          selected: kind == value,
-                          onSelected: (_) => setSheetState(() => kind = value),
-                        ),
+                        if (value != TagKind.comic)
+                          ChoiceChip(
+                            label: Text(value.label),
+                            avatar: Icon(_kindIcon(value), size: 16),
+                            selected: kind == value,
+                            onSelected: (_) =>
+                                setSheetState(() => kind = value),
+                          ),
                     ],
                   ),
                   const SizedBox(height: 10),
@@ -1319,13 +1326,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     spacing: 6,
                     children: [
                       for (final kind in TagKind.values)
-                        ChoiceChip(
-                          label: Text(kind.label),
-                          avatar: Icon(_kindIcon(kind), size: 16),
-                          selected: _newTagKind == kind,
-                          onSelected: (_) =>
-                              setSheetState(() => _newTagKind = kind),
-                        ),
+                        if (kind != TagKind.comic)
+                          ChoiceChip(
+                            label: Text(kind.label),
+                            avatar: Icon(_kindIcon(kind), size: 16),
+                            selected: _newTagKind == kind,
+                            onSelected: (_) =>
+                                setSheetState(() => _newTagKind = kind),
+                          ),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -1338,7 +1346,9 @@ class _HomeScreenState extends State<HomeScreen> {
                           // envolviera al Chip entero, la X también abriría el
                           // diálogo de tipo y parecería que no se puede quitar.
                           label: GestureDetector(
-                            onTap: () => _changeTagKind(tag, setSheetState),
+                            onTap: tag == comicTag
+                                ? null
+                                : () => _changeTagKind(tag, setSheetState),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
@@ -1355,15 +1365,17 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           backgroundColor: _tagColor(tag)
                               .withValues(alpha: 0.35),
-                          onDeleted: () async {
-                            await widget.storage.removeTagFromMedia(
-                              item.id,
-                              tag,
-                            );
-                            tags.remove(tag);
-                            setSheetState(() {});
-                            await _reload();
-                          },
+                          onDeleted: tag == comicTag
+                              ? null
+                              : () async {
+                                  await widget.storage.removeTagFromMedia(
+                                    item.id,
+                                    tag,
+                                  );
+                                  tags.remove(tag);
+                                  setSheetState(() {});
+                                  await _reload();
+                                },
                         ),
                       if (tags.isEmpty)
                         const Padding(

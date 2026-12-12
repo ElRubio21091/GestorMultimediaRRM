@@ -7,7 +7,8 @@
 
 - Último commit subido: el más reciente de `git log` — *Visor limpio, Pendientes, GIF y reglas al crear tags*. `origin/main` sincronizado (anterior = `5fca37c`).
 - Pasos **1 a 8 completados y probados por el usuario en el móvil**. También probados: portada, etiquetas tipadas, arreglo de paneles, papelera, selección múltiple, exportar a galería, paginación, quitar etiquetas, gestor de etiquetas, reglas automáticas, marca inicial `untagged`, etiquetado múltiple con varias etiquetas, arranque rápido y paginación con biblioteca grande.
-- Sin cambios pendientes. Todo probado por el usuario en el móvil: visor sin chips de tags, GIF nuevos en su filtro, «Pendientes» con «Sel. todo» y «Revisado», y regla al crear una etiqueta desde el panel. Próxima sesión: esperar a que el usuario pida la siguiente mejora.
+- **Cómics, fase 1 implementada y SIN COMMIT**: BD v5, modelo `Comic`, `TagKind.comic`, filtro de páginas ocultas, APIs de cómics y copia de seguridad v5. Pendiente de que el usuario la pruebe en el móvil; después seguirá la fase 2 (pantalla de cómics). También hay cambios de documentación sin commit.
+- **RETOMAR si se quiere publicar:** guía completa en [README_PUBLICACION.md](README_PUBLICACION.md). Decisión: APK directo/GitHub Releases, gratis y sin cuentas; aparcado. La intención es publicar una **copia** del proyecto, no el original (el original se queda para uso personal). No se ha tocado nada de release.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
 - Regla: **no avanzar de paso sin que el usuario lo pida**; cada paso debe dejar la app funcionando.
@@ -35,9 +36,10 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 | `lib/app_gate.dart` | Bloqueo al arrancar y al pasar a fondo; cierra visores con `popUntil` |
 | `lib/models/media_item.dart` | `MediaItem`, `DateFilter`, `TagKind` y `TagEntry` (etiquetas con tipo) |
 | `lib/models/tag_rule.dart` | `TagRule`, `TagCatalogEntry` y `extrasFor()` (reglas automáticas) |
-| `lib/services/database.dart` | BD sqflite v4: `media(deleted_at)`, `tags(kind)`, `tag_rules`, `media_tags`; filtros, paginación, reglas y personajes por franquicia |
+| `lib/models/comic.dart` | Modelo `Comic` y generador de `uid` estable |
+| `lib/services/database.dart` | BD sqflite v5: `media(deleted_at)`, `tags(kind)`, `tag_rules`, `media_tags`, `comics`, `comic_pages`; filtros, paginación, reglas, personajes y CRUD de cómics |
 | `lib/widgets/app_cover.dart` | Portada `aura.jpg` reutilizable (cabecera + pantalla de bloqueo) |
-| `lib/services/media_storage.dart` | Carpeta privada, importación verificada por hash, `syncFilesystem`, delegados |
+| `lib/services/media_storage.dart` | Carpeta privada, importación verificada por hash, `syncFilesystem`, delegados y APIs de cómics |
 | `lib/services/thumbnail_service.dart` | Miniaturas 320 px en `media/thumbs/` (PNG imágenes/GIF, JPEG vídeo) |
 | `lib/services/auth_service.dart` | PIN SHA-256 con sal en `flutter_secure_storage` |
 | `android/.../VideoThumbChannel.kt` | `MethodChannel` con `MediaMetadataRetriever` para miniaturas de vídeo |
@@ -50,11 +52,12 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 | `lib/screens/trash_screen.dart` | Papelera: restaurar, borrar definitivamente y vaciar |
 | `lib/widgets/sheet_body.dart` | `scrollableSheet()` compartido por la galería y el gestor |
 | `lib/widgets/tag_input.dart` | `TagInput` compartido, con sugerencias recortadas |
-| `lib/services/backup_service.dart` | Exportar ZIP streaming y restaurar verificando SHA-256 |
+| `lib/services/backup_service.dart` | Exportar ZIP streaming (formato 5) y restaurar verificando SHA-256, con cómics |
 | `lib/screens/backup_screen.dart` | UI de exportar/importar, contraseña y compartir |
 | `test/tag_rule_test.dart` | Pruebas headless de reglas (sin móvil) |
 | `docs/PLAN.md` | Plan de 8 pasos con decisiones |
 | `docs/RESUMEN_TACTICO.md` | Este archivo: punto de control para sesión nueva |
+| `docs/README_PUBLICACION.md` | **RETOMAR**: costes, opciones y checklist para publicar (APK directo); sin ejecutar |
 
 ## Decisiones clave
 
@@ -63,7 +66,8 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - Nombre de archivo = **SHA-256 del contenido**; ese hash es la PK de `media`.
 - Duplicados: `UPDATE`, **nunca `REPLACE`**, para conservar etiquetas.
 - Etiquetas normalizadas a minúsculas; incluir = TODAS, excluir = NINGUNA.
-- `tags.kind` = `normal`/`franchise`/`character`; **ningún tipo es obligatorio**. «Serie» = Franquicia (no hay tipo nuevo).
+- `tags.kind` = `normal`/`franchise`/`character`/`comic`; **ningún tipo es obligatorio**. «Serie» = Franquicia. `comic` es una etiqueta reservada y automática.
+- **Cómic** = colección ordenada de imágenes existentes (`comics` + `comic_pages`); no duplica archivos. Una imagen no se repite en el mismo cómic, pero sí puede estar en varios. Sus páginas se ocultan de la galería y de «Pendientes»; al quitar la página o borrar el cómic vuelven a la galería. Borrar un cómic nunca borra las imágenes.
 - Las reglas automáticas se aplican **solo en altas manuales** (ficha y lote); no en importaciones ni en imágenes antiguas, y no se deshacen al quitar la etiqueta origen.
 - Borrar una etiqueta desde el gestor es global: la quita del catálogo, de todas las imágenes y de las reglas donde apareciera.
 - Los archivos **nuevos** importados reciben `untagged` (normal); los duplicados conservan sus etiquetas. Al añadir una etiqueta real desaparece `untagged`.
@@ -151,6 +155,18 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - `file_picker 13.x`: API nueva `FilePicker.pickFile()` (ya no `FilePicker.platform`).
 - `share_plus 13.x`: API nueva `SharePlus.instance.share(ShareParams(...))`.
 - Ya probado por el usuario: exportar, compartir e importar. Con las etiquetas tipadas, conviene repetir una exportación/importación para comprobar que se conserva el tipo.
+
+## Cómics, fase 1 (implementada, pendiente de probar)
+
+- **BD v5**: tablas `comics(id, uid, title, created_at, updated_at)` y `comic_pages(comic_id, media_id, position)` con PK `(comic_id, media_id)`, cascadas y orden por `position`. Migración automática desde v4.
+- **Modelo** `lib/models/comic.dart`: `Comic` con `uid` estable y `newComicUid()`; la portada es la primera página visible.
+- **Etiqueta reservada** `comic` (`TagKind.comic`, visible «Cómic»): se añade al entrar en un cómic y se quita al salir del último, siempre desde la BD. No se puede crear, borrar, cambiar de tipo ni añadir a mano; tampoco se usa en reglas ni aparece en los selectores de tipo.
+- **Ocultación**: `loadAll()` excluye las páginas de cómics salvo `includeComicPages: true`. La galería y «Pendientes» las ocultan; papelera, selector de cómics y exportación las incluyen. `charactersForFranchise()` también las ignora.
+- **APIs en `MediaStorage`**: listar/crear/renombrar/borrar cómics, cargar/añadir/quitar/reordenar páginas, cómics de una imagen y restaurar un cómic por `uid`.
+- **`ImportResult`** devuelve también el `hash`, para poder añadir a un cómic lo recién importado.
+- **Copia formato 5**: el manifest incluye `comics` (uid, título, fechas y páginas por hash) y exporta también las páginas ocultas; acepta v1-v5 y no duplica cómics con el mismo `uid`. El resumen muestra cuántos cómics entraron.
+- Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
+- Pendiente: **fase 2** (pantalla de cómics), 3 (editor), 4 (lector), 5 (importar directo), 6 («A cómic») y pruebas en móvil. No hacer commit hasta que el usuario pruebe y apruebe.
 
 ## Comandos útiles
 

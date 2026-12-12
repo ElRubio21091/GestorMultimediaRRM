@@ -19,8 +19,9 @@ class BackupService {
 
   final MediaStorage _storage;
 
-  static const formatVersion = 4; // v4 guarda también las reglas automáticas
-  static const minSupportedFormat = 1; // se aceptan copias v1 a v3
+  // v4 añade las reglas automáticas; v5 añade los cómics y sus páginas.
+  static const formatVersion = 5;
+  static const minSupportedFormat = 1; // se aceptan copias v1 a v5
   static const manifestName = 'manifest.json';
   static const backupFolder = 'backups';
 
@@ -43,11 +44,24 @@ class BackupService {
 
     // Se exporta todo lo que sigue en disco: galería y papelera (los archivos
     // en papelera conservan su deletedAt y vuelven a ella al restaurar).
+    // Las páginas de cómics están ocultas de la galería, así que se piden
+    // explícitamente para que la copia no pierda archivos.
     final items = <MediaItem>[
-      ...await _storage.loadAll(),
+      ...await _storage.loadAll(includeComicPages: true),
       ...await _storage.loadTrashed(),
     ];
     final rules = await _storage.loadRules();
+    final comics = <Map<String, Object?>>[];
+    for (final comic in await _storage.loadComics()) {
+      final pages = await _storage.loadComicPages(comic.id);
+      comics.add({
+        'uid': comic.uid,
+        'title': comic.title,
+        'createdAt': comic.createdAt.millisecondsSinceEpoch,
+        'updatedAt': comic.updatedAt.millisecondsSinceEpoch,
+        'pages': [for (final page in pages) page.hash],
+      });
+    }
     final manifest = <String, Object?>{
       'format': formatVersion,
       'createdAt': DateTime.now().millisecondsSinceEpoch,
@@ -69,6 +83,7 @@ class BackupService {
           },
       ],
       'rules': [for (final rule in rules) rule.toJson()],
+      'comics': comics,
     };
 
     final encoder = ZipFileEncoder(password: encrypted ? password : null);
@@ -240,9 +255,44 @@ class BackupService {
         }
       }
 
+      // v5: los cómics se restauran después de las imágenes. Si su uid ya
+      // existía, no se duplica; las páginas que falten se omiten.
+      var comicsRestored = 0;
+      final comicsRaw = decoded['comics'] as List<dynamic>? ?? <dynamic>[];
+      for (final raw in comicsRaw) {
+        if (raw is! Map<String, dynamic>) continue;
+        try {
+          final uid = raw['uid'] as String?;
+          if (uid == null || uid.isEmpty) continue;
+          final pageHashes = (raw['pages'] as List<dynamic>? ?? <dynamic>[])
+              .whereType<String>()
+              .where(_hashPattern.hasMatch)
+              .toList(growable: false);
+          final createdAtMs = raw['createdAt'] as int?;
+          final updatedAtMs = raw['updatedAt'] as int?;
+          final added = await _storage.restoreComic(
+            uid: uid,
+            title: raw['title'] as String? ?? 'Cómic',
+            createdAt: createdAtMs == null
+                ? DateTime.now()
+                : DateTime.fromMillisecondsSinceEpoch(createdAtMs),
+            updatedAt: updatedAtMs == null
+                ? DateTime.now()
+                : DateTime.fromMillisecondsSinceEpoch(updatedAtMs),
+            mediaIds: pageHashes,
+          );
+          if (added > 0 || await _storage.comicUidExists(uid)) {
+            comicsRestored++;
+          }
+        } catch (e) {
+          errors.add('Cómic: $e');
+        }
+      }
+
       return BackupImportResult(
         restored: restored,
         duplicates: duplicates,
+        comics: comicsRestored,
         errors: errors,
       );
     } finally {
@@ -306,10 +356,14 @@ class BackupImportResult {
   const BackupImportResult({
     required this.restored,
     required this.duplicates,
+    required this.comics,
     required this.errors,
   });
 
   final int restored;
   final int duplicates;
+
+  /// Cómics presentes en la copia (nuevos o que ya existían).
+  final int comics;
   final List<String> errors;
 }

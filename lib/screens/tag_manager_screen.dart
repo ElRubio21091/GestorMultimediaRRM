@@ -113,12 +113,14 @@ class _TagManagerScreenState extends State<TagManagerScreen> {
   IconData _iconFor(TagKind kind) => switch (kind) {
     TagKind.franchise => Icons.movie_outlined,
     TagKind.character => Icons.person_outline,
+    TagKind.comic => Icons.auto_stories_outlined,
     TagKind.normal => Icons.label_outline,
   };
 
   Color _colorFor(TagKind kind, BuildContext context) => switch (kind) {
     TagKind.franchise => Colors.deepPurple,
     TagKind.character => Colors.green,
+    TagKind.comic => Colors.orange,
     TagKind.normal => Theme.of(context).colorScheme.outline,
   };
 
@@ -147,12 +149,13 @@ class _TagManagerScreenState extends State<TagManagerScreen> {
                   spacing: 6,
                   children: [
                     for (final value in TagKind.values)
-                      ChoiceChip(
-                        label: Text(value.label),
-                        avatar: Icon(_iconFor(value), size: 16),
-                        selected: kind == value,
-                        onSelected: (_) => setDialogState(() => kind = value),
-                      ),
+                      if (value != TagKind.comic)
+                        ChoiceChip(
+                          label: Text(value.label),
+                          avatar: Icon(_iconFor(value), size: 16),
+                          selected: kind == value,
+                          onSelected: (_) => setDialogState(() => kind = value),
+                        ),
                   ],
                 ),
               ],
@@ -219,64 +222,78 @@ class _TagManagerScreenState extends State<TagManagerScreen> {
                     style: theme.textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
-                  Text('Tipo', style: theme.textTheme.labelLarge),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 6,
-                    children: [
-                      for (final value in TagKind.values)
-                        ChoiceChip(
-                          label: Text(value.label),
-                          avatar: Icon(_iconFor(value), size: 16),
-                          selected: kind == value,
-                          onSelected: (_) async {
-                            setSheetState(() => kind = value);
-                            await widget.storage.setTagKind(entry.name, value);
-                            if (!mounted || !sheetContext.mounted) return;
-                            await _reload();
-                            _message('Tipo actualizado');
-                          },
-                        ),
-                    ],
-                  ),
-                  RuleEditor(
-                    storage: widget.storage,
-                    source: entry.name,
-                    suggestions: _allNames,
-                    initial: rule,
-                    onSaved: _reload,
-                  ),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: theme.colorScheme.error,
+                  if (entry.kind == TagKind.comic)
+                    Text(
+                      'Etiqueta reservada: se añade y se quita sola al '
+                      'gestionar los cómics. Aquí solo puedes verla.',
+                      style: theme.textTheme.bodySmall,
+                    )
+                  else ...[
+                    Text('Tipo', style: theme.textTheme.labelLarge),
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final value in TagKind.values)
+                          if (value != TagKind.comic)
+                            ChoiceChip(
+                              label: Text(value.label),
+                              avatar: Icon(_iconFor(value), size: 16),
+                              selected: kind == value,
+                              onSelected: (_) async {
+                                setSheetState(() => kind = value);
+                                await widget.storage.setTagKind(
+                                  entry.name,
+                                  value,
+                                );
+                                if (!mounted || !sheetContext.mounted) {
+                                  return;
+                                }
+                                await _reload();
+                                _message('Tipo actualizado');
+                              },
+                            ),
+                      ],
                     ),
-                    onPressed: () async {
-                      final inRules = _rules.values
-                          .where(
-                            (r) => r.extras.any((e) => e.name == entry.name),
-                          )
-                          .length;
-                      final text =
-                          'Se quitará de ${entry.useCount} imágenes'
-                          '${inRules > 0 ? ' y de $inRules reglas' : ''}. '
-                          'Esta acción no se puede deshacer.';
-                      final ok = await _confirm(
-                        sheetContext,
-                        '¿Borrar la etiqueta «${entry.name}»?',
-                        text,
-                        'Borrar',
-                      );
-                      if (!ok || !sheetContext.mounted) return;
-                      await widget.storage.deleteTagGlobally(entry.name);
-                      if (!mounted || !sheetContext.mounted) return;
-                      Navigator.of(sheetContext).pop();
-                      await _reload();
-                      _message('Etiqueta «${entry.name}» borrada');
-                    },
-                    icon: const Icon(Icons.delete_forever_outlined),
-                    label: const Text('Borrar etiqueta globalmente'),
-                  ),
+                    RuleEditor(
+                      storage: widget.storage,
+                      source: entry.name,
+                      suggestions: _allNames,
+                      initial: rule,
+                      onSaved: _reload,
+                    ),
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: theme.colorScheme.error,
+                      ),
+                      onPressed: () async {
+                        final inRules = _rules.values
+                            .where(
+                              (r) => r.extras.any((e) => e.name == entry.name),
+                            )
+                            .length;
+                        final text =
+                            'Se quitará de ${entry.useCount} imágenes'
+                            '${inRules > 0 ? ' y de $inRules reglas' : ''}. '
+                            'Esta acción no se puede deshacer.';
+                        final ok = await _confirm(
+                          sheetContext,
+                          '¿Borrar la etiqueta «${entry.name}»?',
+                          text,
+                          'Borrar',
+                        );
+                        if (!ok || !sheetContext.mounted) return;
+                        await widget.storage.deleteTagGlobally(entry.name);
+                        if (!mounted || !sheetContext.mounted) return;
+                        Navigator.of(sheetContext).pop();
+                        await _reload();
+                        _message('Etiqueta «${entry.name}» borrada');
+                      },
+                      icon: const Icon(Icons.delete_forever_outlined),
+                      label: const Text('Borrar etiqueta globalmente'),
+                    ),
+                  ],
                 ],
               ),
             );
