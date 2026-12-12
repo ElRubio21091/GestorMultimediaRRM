@@ -2,11 +2,12 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/comic.dart';
 import '../services/media_storage.dart';
+import 'comic_editor_screen.dart';
 
 /// Lista de cómics: crear, renombrar y borrar.
 ///
-/// En esta fase todavía no se abre el editor; las páginas se gestionarán en
-/// la pantalla del editor (fase 3).
+/// Al tocar uno se abre el editor, donde se añaden, ordenan y etiquetan sus
+/// páginas.
 class ComicsScreen extends StatefulWidget {
   const ComicsScreen({super.key, required this.storage});
 
@@ -115,9 +116,16 @@ class _ComicsScreenState extends State<ComicsScreen> {
     await _reload();
   }
 
-  void _openComic(Comic comic) {
-    // El editor y el lector llegan en las fases 3 y 4.
-    _message('El editor de «${comic.title}» llegará en la siguiente fase.');
+  Future<void> _openComic(Comic comic) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ComicEditorScreen(storage: widget.storage, comicId: comic.id),
+      ),
+    );
+    if (!mounted) return;
+    // Al volver, la portada y el número de páginas pueden haber cambiado.
+    await _reload();
   }
 
   Widget _cover(Comic comic) {

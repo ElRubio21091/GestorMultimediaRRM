@@ -165,6 +165,7 @@ class MediaDatabase {
   /// incluir para el selector del cómic y para exportar la copia de seguridad.
   Future<List<MediaItem>> loadAll({
     MediaType? type,
+    Set<MediaType>? types,
     DateTime? since,
     Set<String> includeTags = const <String>{},
     Set<String> excludeTags = const <String>{},
@@ -191,6 +192,11 @@ class MediaDatabase {
     if (type != null) {
       conditions.add('type = ?');
       args.add(type.name);
+    }
+    if (types != null && types.isNotEmpty) {
+      final marks = List.filled(types.length, '?').join(', ');
+      conditions.add('type IN ($marks)');
+      args.addAll(types.map((value) => value.name));
     }
     if (since != null) {
       conditions.add('date >= ?');
@@ -303,6 +309,13 @@ class MediaDatabase {
 
   /// Mapa nombre -> tipo, para colorear los chips y saber qué es cada uno.
   Future<Map<String, TagKind>> loadTagKinds() => _loadTagKinds();
+
+  /// Etiquetas reales de un archivo, ordenadas. Se usa tras aplicar reglas
+  /// automáticas para refrescar la hoja de etiquetas sin recargar todo.
+  Future<List<String>> loadMediaTags(String mediaId) async {
+    final map = await _loadTagsByMedia({mediaId});
+    return map[mediaId] ?? const <String>[];
+  }
 
   /// Añade una etiqueta (la crea si no existe) y la asocia al archivo.
   ///

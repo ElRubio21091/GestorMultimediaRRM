@@ -167,6 +167,7 @@ class MediaStorage {
   /// Los elementos se leen de la BD aplicando los filtros indicados.
   Future<List<MediaItem>> loadAll({
     MediaType? type,
+    Set<MediaType>? types,
     DateTime? since,
     Set<String> includeTags = const <String>{},
     Set<String> excludeTags = const <String>{},
@@ -177,6 +178,7 @@ class MediaStorage {
     String? beforeId,
   }) => _db.loadAll(
     type: type,
+    types: types,
     since: since,
     includeTags: includeTags,
     excludeTags: excludeTags,
@@ -225,6 +227,9 @@ class MediaStorage {
       _db.loadAllTags(kind: kind);
 
   Future<Map<String, TagKind>> loadTagKinds() => _db.loadTagKinds();
+
+  Future<List<String>> loadMediaTags(String mediaId) =>
+      _db.loadMediaTags(mediaId);
 
   Future<List<String>> charactersForFranchise(String franchise) =>
       _db.charactersForFranchise(franchise);
