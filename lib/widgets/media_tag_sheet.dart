@@ -49,7 +49,7 @@ class _MediaTagSheetState extends State<MediaTagSheet> {
     final kinds = await widget.storage.loadTagKinds();
     if (!mounted) return;
     setState(() {
-      _allTags = tags.where((tag) => tag != comicTag).toList();
+      _allTags = tags.where((tag) => !isReservedTag(tag)).toList();
       _kinds = kinds;
       _loading = false;
     });
@@ -90,6 +90,7 @@ class _MediaTagSheetState extends State<MediaTagSheet> {
   String _labelFor(String tag) {
     if (tag == untaggedTag) return 'Pendiente';
     if (tag == comicTag) return 'Cómic';
+    if (tag == multipleTag) return 'Varios personajes (multiple)';
     final kind = _kinds[tag] ?? TagKind.normal;
     return '${kind.label}: $tag';
   }
@@ -123,7 +124,7 @@ class _MediaTagSheetState extends State<MediaTagSheet> {
   }
 
   Future<void> _addTag(String tag) async {
-    if (tag == comicTag || tag == untaggedTag) {
+    if (isReservedTag(tag) || tag == untaggedTag) {
       _message('Esa etiqueta es interna de la app.');
       return;
     }
@@ -185,7 +186,7 @@ class _MediaTagSheetState extends State<MediaTagSheet> {
   }
 
   Future<void> _removeTag(String tag) async {
-    if (tag == comicTag || tag == untaggedTag) return;
+    if (isReservedTag(tag) || tag == untaggedTag) return;
     await widget.storage.removeTagFromMedia(widget.item.id, tag);
     if (!mounted) return;
     await _reloadTags();
@@ -274,7 +275,7 @@ class _MediaTagSheetState extends State<MediaTagSheet> {
                 for (final tag in _tags)
                   Chip(
                     label: GestureDetector(
-                      onTap: tag == comicTag || tag == untaggedTag
+                      onTap: isReservedTag(tag) || tag == untaggedTag
                           ? null
                           : () => _changeKind(tag),
                       child: Row(
@@ -283,6 +284,8 @@ class _MediaTagSheetState extends State<MediaTagSheet> {
                           Icon(
                             tag == untaggedTag
                                 ? Icons.schedule_outlined
+                                : tag == multipleTag
+                                ? Icons.groups_outlined
                                 : _iconFor(_kinds[tag] ?? TagKind.normal),
                             size: 16,
                           ),
@@ -296,7 +299,7 @@ class _MediaTagSheetState extends State<MediaTagSheet> {
                                 ? Colors.amber
                                 : _colorFor(_kinds[tag] ?? TagKind.normal))
                             .withValues(alpha: 0.35),
-                    onDeleted: tag == comicTag || tag == untaggedTag
+                    onDeleted: isReservedTag(tag) || tag == untaggedTag
                         ? null
                         : () => _removeTag(tag),
                   ),
@@ -326,8 +329,8 @@ class _MediaTagSheetState extends State<MediaTagSheet> {
               suggestions: _allTags
                   .where(
                     (tag) =>
+                        !isReservedTag(tag) &&
                         tag != untaggedTag &&
-                        tag != comicTag &&
                         !_tags.contains(tag),
                   )
                   .toList(),

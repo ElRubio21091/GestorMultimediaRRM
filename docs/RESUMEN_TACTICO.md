@@ -12,7 +12,7 @@
 - **Cómics, fase 3 probada, aprobada y subida** (`a3f8ef1`): editor con páginas ordenables, añadir imágenes ya subidas, quitar páginas y etiquetar cada página.
 - **Cómics, fase 4 probada, aprobada y subida**: lector a pantalla completa con deslizamiento, zoom y GIF animados.
 - **Cómics, fase 5 descartada por el usuario**: no se importará directamente de la galería del móvil al cómic; basta con la biblioteca interna de la app.
-- **Cómics, fase 6 implementada y SIN COMMIT**: acción «A cómic» en la selección múltiple de la galería, con selector de cómic existente o creación al vuelo. Pendiente de que el usuario la pruebe en el móvil.
+- **Cómics, fase 6 probada, aprobada y subida** (`59818b8`): acción «A cómic» en la selección múltiple de la galería, con selector de cómic existente o creación al vuelo. La fase 5 se descartó y la 7 está abajo.
 - **RETOMAR si se quiere publicar:** guía completa en [README_PUBLICACION.md](README_PUBLICACION.md). Decisión: APK directo/GitHub Releases, gratis y sin cuentas; aparcado. La intención es publicar una **copia** del proyecto, no el original (el original se queda para uso personal). No se ha tocado nada de release.
 - Este resumen se escribió antes del paso 8 y se actualiza con cada modificación.
 - Idioma de trabajo: **español**. Estilo: **código completo + explicación de cada bloque**.
@@ -31,6 +31,7 @@
 `sqflite 2.4.6`, `photo_manager 3.12.0`, `material_ui 1.11.0`, `crypto`, `path`,
 `path_provider`, `video_player 2.14.1`, `flutter_secure_storage 11.2.0`,
 `archive 4.7.1`, `share_plus 13.3.1`, `file_picker 13.4.1`.
+Pruebas: `sqflite_common_ffi 2.4.8` (solo `dev_dependencies`, usa SQLite real en memoria).
 No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 
 ## Archivos y papel
@@ -66,6 +67,10 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 | `lib/services/backup_service.dart` | Exportar ZIP streaming (formato 5) y restaurar verificando SHA-256, con cómics |
 | `lib/screens/backup_screen.dart` | UI de exportar/importar, contraseña y compartir |
 | `test/tag_rule_test.dart` | Pruebas headless de reglas (sin móvil) |
+| `test/comic_database_test.dart` | Pruebas de BD real en memoria: duplicados, orden, etiqueta reservada, borrado y restauración |
+| `test/bulk_tag_test.dart` | Pruebas de recuento y borrado de etiquetas en lote |
+| `test/multiple_tag_test.dart` | Pruebas de la etiqueta automática `multiple` y de aplicar reglas a imágenes existentes |
+| `docs/PRUEBAS_COMICS.md` | Lista de comprobación manual de cómics para el móvil |
 | `docs/PLAN.md` | Plan de 8 pasos con decisiones |
 | `docs/RESUMEN_TACTICO.md` | Este archivo: punto de control para sesión nueva |
 | `docs/README_PUBLICACION.md` | **RETOMAR**: costes, opciones y checklist para publicar (APK directo); sin ejecutar |
@@ -177,9 +182,9 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - **`ImportResult`** devuelve también el `hash`, para poder añadir a un cómic lo recién importado.
 - **Copia formato 5**: el manifest incluye `comics` (uid, título, fechas y páginas por hash) y exporta también las páginas ocultas; acepta v1-v5 y no duplica cómics con el mismo `uid`. El resumen muestra cuántos cómics entraron.
 - Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
-- Pendiente: fase 7 (pruebas finales y cierre). La fase 5 (importar del móvil) se descartó por decisión del usuario.
+- Pendiente: nada de cómics. La fase 5 (importar del móvil) se descartó por decisión del usuario; la fase 7 está más abajo.
 
-## Cómics, fase 2 (implementada, pendiente de probar)
+## Cómics, fase 2 (probada, aprobada y subida)
 
 - Nuevo `lib/screens/comics_screen.dart`: lista de cómics con portada (primera página visible), título y número de páginas; estado vacío con botón para crear.
 - Crear pide el título en un diálogo; renombrar reutiliza el mismo diálogo con el título actual; borrar pide confirmación y avisa de que las imágenes vuelven a la galería.
@@ -215,7 +220,7 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
 - Aprobada por el usuario y subida.
 
-## Cómics, fase 6 (implementada, pendiente de probar)
+## Cómics, fase 6 (probada, aprobada y subida)
 
 - En la barra de acciones de la selección múltiple de la galería hay una acción nueva **«A cómic»**, la primera de las cinco.
 - Solo se añaden imágenes y GIF; si hay vídeos seleccionados se ignoran y se avisa en el mensaje final.
@@ -227,7 +232,31 @@ No hay `local_auth` (se descartó: usuario quiere **solo PIN**).
 - Al terminar: se sale de la selección, se recarga la galería (las imágenes dejan de verse sueltas) y se muestra cuántas se añadieron o si algo se ignoró.
 - No se repiten páginas dentro del mismo cómic: `addPagesToComic` ya lo evita.
 - Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 8 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
-- No hacer commit hasta que el usuario pruebe y apruebe.
+- Aprobada por el usuario y subida en `59818b8`.
+
+## Cómics, fase 7 (implementada, pendiente de la prueba final en el móvil)
+
+- **Pruebas automáticas de BD**: nuevo `test/comic_database_test.dart` con SQLite real en memoria (`sqflite_common_ffi`). Cubre:
+  - añadir páginas no repite y respeta el orden;
+  - la etiqueta `comic` solo se quita al salir del último cómic;
+  - quitar una página la devuelve a la galería;
+  - borrar el cómic devuelve sus imágenes sin borrarlas y sin dejar la etiqueta;
+  - la galería oculta las páginas salvo con `includeComicPages`;
+  - restaurar el mismo `uid` no duplica el cómic.
+- Para poder abrir una BD concreta en las pruebas, `MediaDatabase.open()` acepta un `path` opcional; la app sigue usando la ruta por defecto.
+- Total actual: **14 pruebas** (8 de reglas + 6 de cómics).
+- Nuevo `docs/PRUEBAS_COMICS.md`: lista de comprobación manual para el móvil, incluidas galería, Pendientes, papelera, lector, «A cómic», copia de seguridad y regresiones.
+- **Etiquetado múltiple mejorado** (`lib/screens/home_screen.dart`): al añadir etiquetas a varios archivos la hoja ya no se cierra. Muestra debajo «Quitar de los seleccionados» con las etiquetas que ya tienen (y su recuento, por ejemplo `pokemon 3/5`) y una × para quitarlas de todos de una vez, incluida «Pendiente». Así se puede añadir una etiqueta y marcar como revisado sin perder la selección.
+  - `untagged` se quita con `clearUntagged`, que exige al menos una etiqueta real.
+  - El resto se quita con `removeTagFromMediaBatch`; la etiqueta reservada `comic` queda protegida.
+  - Al cerrar la hoja, si hubo cambios, se sale de la selección y se recarga la galería.
+- Nuevas pruebas `test/bulk_tag_test.dart`: recuento de etiquetas por selección, borrado en lote y protección de `comic`.
+- **Aplicar reglas a imágenes existentes** (`tag_manager_screen.dart` + `applyRuleToExisting()`): al abrir una etiqueta con regla aparece «Aplicar regla a N imágenes». Pide confirmación, añade solo los extras que falten (nunca quita) y actúa también sobre papelera y páginas de cómic. Es idempotente.
+- **Etiqueta reservada `multiple`** (`media_item.dart`): se añade sola cuando una imagen tiene 2 o más etiquetas de tipo Personaje y se quita al bajar a 1 o 0. No se puede añadir, quitar ni reclasificar a mano (como `comic`), no aparece en sugerencias ni en reglas y la ficha del gestor solo la muestra. Se recalcula en cada alta/baja de etiquetas, cambios de tipo, borrados globales y al aplicar reglas; además se repara al abrir la base con dos consultas indexadas (sin recorrer imagen por imagen), por lo que el arranque no se resiente.
+- Nuevas pruebas `test/multiple_tag_test.dart`: alta/baja automática, protección, cambio de tipo, aplicación de reglas y reparación al reabrir la BD.
+- Total actual: **22 pruebas** (8 de reglas + 6 de cómics + 2 de etiquetado múltiple + 6 de `multiple`).
+- Verificación sin móvil: `dart format lib test` ✅, `flutter analyze` → *No issues found* ✅, `flutter test` → 22 pruebas ✅, `flutter build apk --debug` ✅ (solo el aviso KGP conocido).
+- No hacer commit hasta que el usuario recorra la lista y apruebe el cierre.
 
 ## Comandos útiles
 

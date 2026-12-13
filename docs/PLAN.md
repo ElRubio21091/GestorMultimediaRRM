@@ -98,8 +98,9 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - BD v4: `tag_rules(source_tag, extras_json)`; `TagRule`/`TagCatalogEntry` en `lib/models/tag_rule.dart`.
 - «Serie» no es un tipo nuevo: es Franquicia.
 - Borrar globalmente quita la etiqueta del catálogo y de todas las imágenes (CASCADE), y limpia las reglas donde era origen o extra.
-- La regla se dispara solo en altas manuales (ficha de imagen y etiquetado en lote); no en importaciones ni en imágenes antiguas, y no se deshace al quitar la etiqueta origen.
+- La regla se dispara en altas manuales (ficha de imagen y etiquetado en lote) y no se deshace al quitar la etiqueta origen. Desde la ficha de la etiqueta se puede **aplicar la regla a las imágenes existentes** que ya la llevan (solo añade extras que falten; incluye papelera y páginas de cómic).
 - `extrasFor()` evita el origen, duplicados y la recursión. Ejemplo: `vaporeon` → `pokemon` (franquicia) + `eeveelution` (normal).
+- Etiqueta reservada `multiple`: se añade sola cuando una imagen tiene 2 o más etiquetas de tipo Personaje y se quita al bajar a 1 o 0. No se toca a mano, no aparece en sugerencias ni reglas y se recalcula al abrir la BD y tras cada cambio de etiquetas.
 - No hay límite fijo de etiquetas; el buscador y el recorte de sugerencias de `TagInput` evitan que un catálogo grande haga la interfaz pesada.
 - Pruebas headless en `test/tag_rule_test.dart` (`flutter test`), útiles sin móvil.
 - Arranque: `syncFilesystem()` ya no corre en cada inicio; solo una vez si la BD está vacía, con marcador `.library_synced`. Reparación manual desde Ajustes.
@@ -109,7 +110,7 @@ Se descartó el plugin `video_thumbnail` para las miniaturas de vídeo: su `andr
 - `untagged` pasa a ser «Pendientes»: ya no se quita al añadir tags; se retira con el botón «Revisado» solo de los seleccionados que tienen tags reales. Chip «Pendientes» y «Sel. todo» en los filtros. Sin backfill.
 - Editor de reglas compartido en `lib/widgets/rule_editor.dart`; se abre al crear una etiqueta nueva desde el panel de etiquetado, con opción de dejarla sin regla.
 - Marca inicial: todo archivo **nuevo** importado recibe `untagged` (normal); los duplicados conservan sus etiquetas. Al añadir cualquier etiqueta real (o una automática) se quita `untagged`. No se aplica al restaurar copias.
-- Etiquetado múltiple: se pueden elegir varias etiquetas con su propio tipo antes de aplicarlas. `expandTagsWithRules()` + `addTagsToMediaBatch()` aplican todas las etiquetas y sus reglas en una sola transacción; la ficha individual usa el mismo camino.
+- Etiquetado múltiple: se pueden elegir varias etiquetas con su propio tipo antes de aplicarlas. `expandTagsWithRules()` + `addTagsToMediaBatch()` aplican todas las etiquetas y sus reglas en una sola transacción; la ficha individual usa el mismo camino. La hoja de etiquetado múltiple permite además quitar etiquetas de todos los seleccionados (incluida «Pendiente») sin perder la selección.
 
 ## Seguridad del móvil de pruebas
 

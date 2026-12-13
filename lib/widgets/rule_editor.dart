@@ -39,7 +39,9 @@ class _RuleEditorState extends State<RuleEditor> {
   @override
   void initState() {
     super.initState();
-    _extras = (widget.initial?.extras ?? <TagEntry>[]).toList();
+    _extras = (widget.initial?.extras ?? <TagEntry>[])
+        .where((extra) => !isReservedTag(extra.name))
+        .toList();
     _extraKind = TagKind.normal;
   }
 
@@ -140,10 +142,21 @@ class _RuleEditorState extends State<RuleEditor> {
               .where(
                 (name) =>
                     name != widget.source &&
+                    !isReservedTag(name) &&
                     !_extras.any((e) => e.name == name),
               )
               .toList(),
           onPick: (name) async {
+            if (isReservedTag(name)) {
+              ScaffoldMessenger.of(context)
+                ..hideCurrentSnackBar()
+                ..showSnackBar(
+                  const SnackBar(
+                    content: Text('Esa etiqueta la gestiona la app sola.'),
+                  ),
+                );
+              return;
+            }
             setState(() => _extras.add(TagEntry(name, _extraKind)));
           },
         ),

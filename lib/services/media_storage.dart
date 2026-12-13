@@ -231,6 +231,10 @@ class MediaStorage {
   Future<List<String>> loadMediaTags(String mediaId) =>
       _db.loadMediaTags(mediaId);
 
+  /// Cuenta cuántos seleccionados llevan cada etiqueta (para quitarlas en lote).
+  Future<Map<String, int>> tagCountsForMedia(Iterable<String> mediaIds) =>
+      _db.tagCountsForMedia(mediaIds);
+
   Future<List<String>> charactersForFranchise(String franchise) =>
       _db.charactersForFranchise(franchise);
 
@@ -245,6 +249,10 @@ class MediaStorage {
 
   Future<void> removeTagFromMedia(String mediaId, String tag) =>
       _db.removeTagFromMedia(mediaId, tag);
+
+  /// Quita una etiqueta de todos los seleccionados y devuelve cuántos cambian.
+  Future<int> removeTagFromMediaBatch(Iterable<String> mediaIds, String tag) =>
+      _db.removeTagFromMediaBatch(mediaIds, tag);
 
   // ---------- Gestor de etiquetas y reglas automáticas ----------
 
@@ -264,6 +272,10 @@ class MediaStorage {
       _db.saveTagRule(source, extras);
 
   Future<void> removeTagRule(String source) => _db.removeTagRule(source);
+
+  /// Aplica la regla de una etiqueta a las imágenes que ya la llevan.
+  Future<int> applyRuleToExisting(String source) =>
+      _db.applyRuleToExisting(source);
 
   /// Quita «Pendientes» a los seleccionados que ya tienen etiquetas reales.
   Future<int> clearUntagged(Iterable<String> mediaIds) =>

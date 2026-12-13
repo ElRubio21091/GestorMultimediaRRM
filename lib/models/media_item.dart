@@ -5,6 +5,14 @@ const untaggedTag = 'untagged';
 /// No se añade ni se quita a mano: la gestiona el propio cómic.
 const comicTag = 'comic';
 
+/// Etiqueta reservada que marca las imágenes con dos o más personajes.
+/// La app la añade y la quita sola; no se toca a mano.
+const multipleTag = 'multiple';
+
+/// Etiquetas internas que la app gestiona y que el usuario no puede
+/// añadir, quitar ni reclasificar.
+bool isReservedTag(String tag) => tag == comicTag || tag == multipleTag;
+
 /// Tipos de contenido que guarda la app.
 enum MediaType { image, video, gif }
 

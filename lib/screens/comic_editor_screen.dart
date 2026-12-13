@@ -162,7 +162,7 @@ class _ComicEditorScreenState extends State<ComicEditorScreen> {
     final pending = page.tags.contains(untaggedTag);
     final inTrash = page.deletedAt != null;
     final visibleTags = page.tags
-        .where((tag) => tag != untaggedTag && tag != comicTag)
+        .where((tag) => tag != untaggedTag && !isReservedTag(tag))
         .toList();
     return Card(
       key: ValueKey(page.id),

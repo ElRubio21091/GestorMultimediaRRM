@@ -625,11 +625,19 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   /// Acumula varias etiquetas (cada una con su tipo) y las aplica a todos los
-  /// seleccionados de una sola vez al pulsar el botón.
+  /// seleccionados. La hoja no se cierra al añadirlas: muestra también las
+  /// etiquetas que ya tienen los seleccionados para poder quitarlas (por
+  /// ejemplo «Pendiente») sin perder la selección.
   Future<void> _openBulkTagSheet() async {
     if (_selectedIds.isEmpty) return;
+
     final pending = <TagEntry>[];
     var kind = TagKind.normal;
+    var existing = await widget.storage.tagCountsForMedia(_selectedIds);
+    var changed = false;
+    String? notice;
+    if (!mounted) return;
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -640,24 +648,71 @@ class _HomeScreenState extends State<HomeScreen> {
             final count = _selectedIds.length;
             final label = pending.length == 1 ? 'etiqueta' : 'etiquetas';
 
-            Future<void> apply() async {
-              if (pending.isEmpty) {
-                if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+            Future<void> refreshExisting() async {
+              final counts = await widget.storage.tagCountsForMedia(
+                _selectedIds,
+              );
+              if (!mounted || !sheetContext.mounted) return;
+              setSheetState(() => existing = counts);
+            }
+
+            Future<void> apply({bool close = false}) async {
+              if (pending.isNotEmpty) {
+                final ids = _selectedIds.toList();
+                final tags = pending.toList();
+                await widget.storage.addTagsToMediaBatch(ids, tags);
+                changed = true;
+                if (!mounted || !sheetContext.mounted) return;
+                setSheetState(() {
+                  pending.clear();
+                  notice =
+                      '${tags.length} ${tags.length == 1 ? 'etiqueta añadida' : 'etiquetas añadidas'} '
+                      'a $count ${count == 1 ? 'archivo' : 'archivos'}.';
+                });
+                await _reloadTags();
+                await refreshExisting();
+                if (!sheetContext.mounted) return;
+              }
+              if (close && sheetContext.mounted) {
+                Navigator.of(sheetContext).pop();
+              }
+            }
+
+            Future<void> removeExisting(String tag) async {
+              final ids = _selectedIds.toList();
+              final removed = tag == untaggedTag
+                  ? await widget.storage.clearUntagged(ids)
+                  : await widget.storage.removeTagFromMediaBatch(ids, tag);
+              if (removed > 0) changed = true;
+              if (!mounted || !sheetContext.mounted) return;
+
+              if (removed == 0) {
+                setSheetState(() {
+                  notice = tag == untaggedTag
+                      ? 'Añade al menos una etiqueta antes de quitar «Pendiente».'
+                      : 'No se pudo quitar «$tag».';
+                });
                 return;
               }
-              final ids = _selectedIds.toList();
-              final tags = pending.toList();
-              await widget.storage.addTagsToMediaBatch(ids, tags);
+
+              await refreshExisting();
               if (!mounted || !sheetContext.mounted) return;
-              Navigator.of(sheetContext).pop();
-              _exitSelection();
-              await _reloadTags();
-              await _reload();
-              _showMessage(
-                '${tags.length} ${tags.length == 1 ? 'etiqueta añadida' : 'etiquetas añadidas'} a '
-                '${ids.length} ${ids.length == 1 ? 'archivo' : 'archivos'}',
-              );
+              setSheetState(() {
+                final noun = removed == 1 ? 'archivo' : 'archivos';
+                notice = tag == untaggedTag
+                    ? '«Pendiente» quitado a $removed $noun.'
+                    : '«$tag» quitada a $removed $noun.';
+              });
             }
+
+            final existingEntries = existing.entries.toList()
+              ..sort((a, b) {
+                if (a.key == untaggedTag) return -1;
+                if (b.key == untaggedTag) return 1;
+                final byCount = b.value.compareTo(a.value);
+                if (byCount != 0) return byCount;
+                return a.key.toLowerCase().compareTo(b.key.toLowerCase());
+              });
 
             return scrollableSheet(
               sheetContext,
@@ -678,10 +733,24 @@ class _HomeScreenState extends State<HomeScreen> {
                         tooltip: pending.isEmpty
                             ? 'Cerrar'
                             : 'Aplicar y cerrar',
-                        onPressed: apply,
+                        onPressed: () => apply(close: true),
                       ),
                     ],
                   ),
+                  if (notice != null) ...[
+                    const SizedBox(height: 4),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.secondaryContainer,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(notice!, style: theme.textTheme.bodySmall),
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Text(
                     'Tipo de la siguiente etiqueta',
@@ -737,9 +806,20 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 8),
                   TagInput(
                     suggestions: _allTags
-                        .where((tag) => !pending.any((e) => e.name == tag))
+                        .where(
+                          (tag) =>
+                              tag != untaggedTag &&
+                              !isReservedTag(tag) &&
+                              !pending.any((e) => e.name == tag),
+                        )
                         .toList(),
                     onPick: (tag) async {
+                      if (tag == untaggedTag || isReservedTag(tag)) {
+                        setSheetState(
+                          () => notice = 'Esa etiqueta es interna de la app.',
+                        );
+                        return;
+                      }
                       final isNew = !_allTags.contains(tag);
                       setSheetState(() => pending.add(TagEntry(tag, kind)));
                       if (!isNew) return;
@@ -755,9 +835,63 @@ class _HomeScreenState extends State<HomeScreen> {
                     label: Text(
                       pending.isEmpty
                           ? 'Elige al menos una etiqueta'
-                          : 'Añadir ${pending.length} $label a $count '
-                                '${count == 1 ? 'archivo' : 'archivos'}',
+                          : 'Añadir ${pending.length} $label sin cerrar',
                     ),
+                  ),
+                  const SizedBox(height: 16),
+                  const Divider(height: 1),
+                  const SizedBox(height: 12),
+                  Text(
+                    'Quitar de los seleccionados',
+                    style: theme.textTheme.labelLarge,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    'Toca la × de una etiqueta para quitarla de todos.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    children: [
+                      for (final entry in existingEntries)
+                        Chip(
+                          backgroundColor:
+                              (entry.key == untaggedTag
+                                      ? Colors.amber
+                                      : _tagColor(entry.key))
+                                  .withValues(alpha: 0.35),
+                          label: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                entry.key == untaggedTag
+                                    ? Icons.schedule_outlined
+                                    : _kindIcon(
+                                        _tagKinds[entry.key] ?? TagKind.normal,
+                                      ),
+                                size: 16,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                entry.key == untaggedTag
+                                    ? 'Pendiente ${entry.value}/$count'
+                                    : '${entry.key} ${entry.value}/$count',
+                              ),
+                            ],
+                          ),
+                          onDeleted: () => removeExisting(entry.key),
+                        ),
+                      if (existingEntries.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 8),
+                          child: Text(
+                            'Los seleccionados no tienen etiquetas.',
+                            style: TextStyle(color: Colors.grey),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
               ),
@@ -766,6 +900,10 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       },
     );
+
+    if (!mounted || !changed) return;
+    _exitSelection();
+    await _reload();
   }
 
   Future<void> _bulkTrash() async {
@@ -1540,26 +1678,34 @@ class _HomeScreenState extends State<HomeScreen> {
                           // envolviera al Chip entero, la X también abriría el
                           // diálogo de tipo y parecería que no se puede quitar.
                           label: GestureDetector(
-                            onTap: tag == comicTag
+                            onTap: isReservedTag(tag)
                                 ? null
                                 : () => _changeTagKind(tag, setSheetState),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  _kindIcon(_tagKinds[tag] ?? TagKind.normal),
+                                  tag == multipleTag
+                                      ? Icons.groups_outlined
+                                      : _kindIcon(
+                                          _tagKinds[tag] ?? TagKind.normal,
+                                        ),
                                   size: 16,
                                 ),
                                 const SizedBox(width: 4),
                                 Text(
-                                  '${(_tagKinds[tag] ?? TagKind.normal).label}: $tag',
+                                  tag == comicTag
+                                      ? 'Cómic'
+                                      : tag == multipleTag
+                                      ? 'Varios personajes (multiple)'
+                                      : '${(_tagKinds[tag] ?? TagKind.normal).label}: $tag',
                                 ),
                               ],
                             ),
                           ),
                           backgroundColor: _tagColor(tag)
                               .withValues(alpha: 0.35),
-                          onDeleted: tag == comicTag
+                          onDeleted: isReservedTag(tag)
                               ? null
                               : () async {
                                   await widget.storage.removeTagFromMedia(
@@ -1584,9 +1730,13 @@ class _HomeScreenState extends State<HomeScreen> {
                   const SizedBox(height: 6),
                   TagInput(
                     suggestions: _allTags
-                        .where((t) => !tags.contains(t))
+                        .where((t) => !isReservedTag(t) && !tags.contains(t))
                         .toList(),
                     onPick: (tag) async {
+                      if (isReservedTag(tag) || tag == untaggedTag) {
+                        _showMessage('Esa etiqueta es interna de la app.');
+                        return;
+                      }
                       final kind = _newTagKind;
                       final isNew = !_allTags.contains(tag);
                       await widget.storage.addTagToMediaWithRules(

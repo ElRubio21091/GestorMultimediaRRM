@@ -42,8 +42,10 @@ class MediaDatabase {
     FROM comics c
   ''';
 
-  static Future<MediaDatabase> open() async {
-    final dbPath = p.join(await getDatabasesPath(), dbName);
+  /// [path] permite abrir una base concreta en las pruebas (por ejemplo
+  /// `inMemoryDatabasePath`). En la app siempre se usa la ruta por defecto.
+  static Future<MediaDatabase> open({String? path}) async {
+    final dbPath = path ?? p.join(await getDatabasesPath(), dbName);
     final db = await openDatabase(
       dbPath,
       version: dbVersion,
@@ -72,7 +74,11 @@ class MediaDatabase {
         }
       },
     );
-    return MediaDatabase._(db);
+    final mediaDb = MediaDatabase._(db);
+    // Reparación rápida de la etiqueta automática «multiple»: dos consultas
+    // sobre los índices, también al actualizar desde una versión anterior.
+    await db.transaction((txn) => mediaDb._refreshMultipleTag(txn));
+    return mediaDb;
   }
 
   static Future<void> _onCreate(Database db, int version) async {
@@ -317,6 +323,33 @@ class MediaDatabase {
     return map[mediaId] ?? const <String>[];
   }
 
+  /// Cuenta cuántos de los archivos indicados llevan cada etiqueta. Sirve para
+  /// la hoja de etiquetado de la selección múltiple: muestra lo que se puede
+  /// quitar de todos de una vez.
+  Future<Map<String, int>> tagCountsForMedia(Iterable<String> mediaIds) async {
+    final ids = mediaIds.toList();
+    if (ids.isEmpty) return <String, int>{};
+
+    final counts = <String, int>{};
+    for (final chunk in _chunks(ids)) {
+      final marks = List.filled(chunk.length, '?').join(', ');
+      final rows = await _db.rawQuery('''
+        SELECT t.name AS tag_name, COUNT(*) AS total
+        FROM media_tags mt
+        JOIN tags t ON t.id = mt.tag_id
+        WHERE mt.media_id IN ($marks)
+        GROUP BY t.name COLLATE NOCASE
+      ''', chunk);
+      for (final row in rows) {
+        final name = row['tag_name'] as String;
+        counts[name] = (counts[name] ?? 0) + (row['total'] as int);
+      }
+    }
+    counts.remove(comicTag);
+    counts.remove(multipleTag);
+    return counts;
+  }
+
   /// Añade una etiqueta (la crea si no existe) y la asocia al archivo.
   ///
   /// Si la etiqueta ya existía como normal y ahora se marca como franquicia
@@ -327,7 +360,7 @@ class MediaDatabase {
     TagKind kind = TagKind.normal,
   ]) async {
     final name = _normalizeTag(rawTag);
-    if (name.isEmpty || name == comicTag) return;
+    if (name.isEmpty || isReservedTag(name)) return;
 
     await _db.transaction((txn) async {
       final tagId = await _ensureTagId(txn, name, kind);
@@ -336,6 +369,9 @@ class MediaDatabase {
         'media_id': mediaId,
         'tag_id': tagId,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      // Añadir o quitar etiquetas de personaje cambia si la imagen lleva
+      // «multiple». Se recalcula solo esta imagen: es una consulta indexada.
+      await _refreshMultipleTag(txn, mediaIds: [mediaId]);
     });
   }
 
@@ -364,7 +400,7 @@ class MediaDatabase {
     final expanded = expandTagsWithRules(
       entries,
       rules,
-    ).where((tag) => tag.name != comicTag).toList();
+    ).where((tag) => !isReservedTag(tag.name)).toList();
     if (expanded.isEmpty) return;
 
     await _db.transaction((txn) async {
@@ -383,6 +419,7 @@ class MediaDatabase {
           }, conflictAlgorithm: ConflictAlgorithm.ignore);
         }
       }
+      await _refreshMultipleTag(txn, mediaIds: ids);
     });
   }
 
@@ -424,10 +461,94 @@ class MediaDatabase {
     return changed;
   }
 
+  /// Mantiene la etiqueta reservada «multiple»: la pone en las imágenes con
+  /// dos o más etiquetas de tipo personaje y la quita del resto. Si se pasan
+  /// [mediaIds] solo revisa esas imágenes; si no, recorre toda la base.
+  Future<void> _refreshMultipleTag(
+    DatabaseExecutor txn, {
+    Iterable<String>? mediaIds,
+  }) async {
+    final tagId = await _ensureTagId(txn, multipleTag, TagKind.normal);
+    if (tagId == null) return;
+    // Por si una versión anterior la hubiera clasificado como personaje.
+    await txn.update(
+      'tags',
+      {'kind': TagKind.normal.name},
+      where: 'name = ?',
+      whereArgs: [multipleTag],
+    );
+
+    final ids = mediaIds?.toList(growable: false);
+    if (ids == null) {
+      await txn.rawInsert(
+        '''
+        INSERT OR IGNORE INTO media_tags (media_id, tag_id)
+        SELECT mt.media_id, ?
+        FROM media_tags mt
+        JOIN tags t ON t.id = mt.tag_id
+        WHERE t.kind = 'character' AND t.name != ?
+        GROUP BY mt.media_id
+        HAVING COUNT(DISTINCT t.id) >= 2
+      ''',
+        [tagId, multipleTag],
+      );
+      await txn.rawDelete(
+        '''
+        DELETE FROM media_tags
+        WHERE tag_id = ?
+          AND media_id NOT IN (
+            SELECT mt.media_id
+            FROM media_tags mt
+            JOIN tags t ON t.id = mt.tag_id
+            WHERE t.kind = 'character' AND t.name != ?
+            GROUP BY mt.media_id
+            HAVING COUNT(DISTINCT t.id) >= 2
+          )
+      ''',
+        [tagId, multipleTag],
+      );
+      return;
+    }
+
+    for (final chunk in _chunks(ids)) {
+      final marks = List.filled(chunk.length, '?').join(', ');
+      await txn.rawInsert(
+        '''
+        INSERT OR IGNORE INTO media_tags (media_id, tag_id)
+        SELECT mt.media_id, ?
+        FROM media_tags mt
+        JOIN tags t ON t.id = mt.tag_id
+        WHERE mt.media_id IN ($marks)
+          AND t.kind = 'character' AND t.name != ?
+        GROUP BY mt.media_id
+        HAVING COUNT(DISTINCT t.id) >= 2
+      ''',
+        [tagId, ...chunk, multipleTag],
+      );
+      await txn.rawDelete(
+        '''
+        DELETE FROM media_tags
+        WHERE tag_id = ?
+          AND media_id IN ($marks)
+          AND media_id NOT IN (
+            SELECT mt.media_id
+            FROM media_tags mt
+            JOIN tags t ON t.id = mt.tag_id
+            WHERE mt.media_id IN ($marks)
+              AND t.kind = 'character' AND t.name != ?
+            GROUP BY mt.media_id
+            HAVING COUNT(DISTINCT t.id) >= 2
+          )
+      ''',
+        [tagId, ...chunk, ...chunk, multipleTag],
+      );
+    }
+  }
+
   /// Crea una etiqueta suelta desde el gestor, sin asociarla a ningún archivo.
   Future<void> createTag(String rawTag, TagKind kind) async {
     final name = _normalizeTag(rawTag);
-    if (name.isEmpty || name == comicTag) return;
+    if (name.isEmpty || isReservedTag(name)) return;
     await _db.transaction((txn) => _ensureTagId(txn, name, kind));
   }
 
@@ -440,7 +561,9 @@ class MediaDatabase {
   ) async {
     final name = _normalizeTag(rawTag);
     if (name.isEmpty) return null;
-    final effectiveKind = name == comicTag ? TagKind.comic : kind;
+    final effectiveKind = name == comicTag
+        ? TagKind.comic
+        : (name == multipleTag ? TagKind.normal : kind);
     await txn.insert('tags', {
       'name': name,
       'kind': effectiveKind.name,
@@ -451,6 +574,14 @@ class MediaDatabase {
       await txn.update(
         'tags',
         {'kind': TagKind.comic.name},
+        where: 'name = ?',
+        whereArgs: [name],
+      );
+    } else if (name == multipleTag) {
+      // «multiple» es normal, no un personaje: así no se cuenta a sí misma.
+      await txn.update(
+        'tags',
+        {'kind': TagKind.normal.name},
         where: 'name = ?',
         whereArgs: [name],
       );
@@ -476,7 +607,7 @@ class MediaDatabase {
   /// y mantiene coherentes las copias que aparecen en las reglas.
   Future<void> setTagKind(String rawTag, TagKind kind) async {
     final name = _normalizeTag(rawTag);
-    if (name.isEmpty || name == comicTag) return;
+    if (name.isEmpty || isReservedTag(name)) return;
     await _db.transaction((txn) async {
       await txn.update(
         'tags',
@@ -508,6 +639,9 @@ class MediaDatabase {
           whereArgs: [row['source_tag']],
         );
       }
+      // Cambiar una etiqueta a (o desde) personaje puede cambiar «multiple»
+      // en todas las imágenes que la llevan.
+      await _refreshMultipleTag(txn);
     });
   }
 
@@ -577,11 +711,11 @@ class MediaDatabase {
   /// se pueda ver y cambiar su tipo antes de usarla.
   Future<void> saveTagRule(String rawSource, List<TagEntry> extras) async {
     final source = _normalizeTag(rawSource);
-    if (source.isEmpty || source == comicTag) return;
+    if (source.isEmpty || isReservedTag(source)) return;
     final unique = <String, TagEntry>{};
     for (final extra in extras) {
       final name = _normalizeTag(extra.name);
-      if (name.isEmpty || name == source || name == comicTag) continue;
+      if (name.isEmpty || name == source || isReservedTag(name)) continue;
       unique[name] = TagEntry(name, extra.kind);
     }
     await _db.transaction((txn) async {
@@ -622,11 +756,65 @@ class MediaDatabase {
     whereArgs: [_normalizeTag(rawTag)],
   );
 
+  /// Aplica la regla de [rawSource] a las imágenes que ya llevan esa etiqueta.
+  /// Solo añade los extras que falten (INSERT OR IGNORE) y devuelve cuántas
+  /// asociaciones nuevas se crearon. Incluye papelera y páginas de cómic.
+  Future<int> applyRuleToExisting(String rawSource) async {
+    final source = _normalizeTag(rawSource);
+    if (source.isEmpty || isReservedTag(source)) return 0;
+
+    final rows = await _db.query(
+      'tag_rules',
+      columns: ['extras_json'],
+      where: 'source_tag = ?',
+      whereArgs: [source],
+      limit: 1,
+    );
+    if (rows.isEmpty) return 0;
+    final extras = _decodeExtras(rows.first['extras_json'] as String?)
+        .where((extra) => extra.name != source && !isReservedTag(extra.name))
+        .toList(growable: false);
+    if (extras.isEmpty) return 0;
+
+    var added = 0;
+    await _db.transaction((txn) async {
+      final sourceRows = await txn.query(
+        'tags',
+        columns: ['id'],
+        where: 'name = ?',
+        whereArgs: [source],
+        limit: 1,
+      );
+      if (sourceRows.isEmpty) return;
+      final sourceId = sourceRows.first['id'] as int;
+
+      for (final extra in extras) {
+        final tagId = await _ensureTagId(txn, extra.name, extra.kind);
+        if (tagId == null) continue;
+        await txn.rawInsert(
+          '''
+          INSERT OR IGNORE INTO media_tags (media_id, tag_id)
+          SELECT mt.media_id, ?
+          FROM media_tags mt
+          WHERE mt.tag_id = ?
+        ''',
+          [tagId, sourceId],
+        );
+        final changedRows = await txn.rawQuery('SELECT changes() AS total');
+        added += (changedRows.first['total'] as int?) ?? 0;
+      }
+
+      // Los extras pueden incluir personajes: recalcula «multiple» una vez.
+      await _refreshMultipleTag(txn);
+    });
+    return added;
+  }
+
   /// Borra la etiqueta del catálogo y de todas las imágenes (CASCADE),
   /// y limpia cualquier regla donde apareciera como origen o como extra.
   Future<void> deleteTagGlobally(String rawTag) async {
     final name = _normalizeTag(rawTag);
-    if (name.isEmpty || name == comicTag) return;
+    if (name.isEmpty || isReservedTag(name)) return;
     await _db.transaction((txn) async {
       await txn.delete('tags', where: 'name = ?', whereArgs: [name]);
       await txn.delete('tag_rules', where: 'source_tag = ?', whereArgs: [name]);
@@ -653,6 +841,9 @@ class MediaDatabase {
           );
         }
       }
+      // Si era un personaje, las imágenes afectadas pueden dejar de llevar
+      // «multiple».
+      await _refreshMultipleTag(txn);
     });
   }
 
@@ -1070,7 +1261,7 @@ class MediaDatabase {
   /// Quita la asociación, pero conserva la etiqueta en la tabla tags.
   Future<void> removeTagFromMedia(String mediaId, String rawTag) async {
     final name = _normalizeTag(rawTag);
-    if (name.isEmpty || name == comicTag) return;
+    if (name.isEmpty || isReservedTag(name)) return;
     final rows = await _db.query(
       'tags',
       columns: ['id'],
@@ -1079,11 +1270,51 @@ class MediaDatabase {
       limit: 1,
     );
     if (rows.isEmpty) return;
-    await _db.delete(
-      'media_tags',
-      where: 'media_id = ? AND tag_id = ?',
-      whereArgs: [mediaId, rows.first['id']],
+    final tagId = rows.first['id'] as int;
+    await _db.transaction((txn) async {
+      await txn.delete(
+        'media_tags',
+        where: 'media_id = ? AND tag_id = ?',
+        whereArgs: [mediaId, tagId],
+      );
+      await _refreshMultipleTag(txn, mediaIds: [mediaId]);
+    });
+  }
+
+  /// Quita una etiqueta de varios archivos a la vez. Devuelve cuántas
+  /// asociaciones se borraron. Las etiquetas reservadas no se pueden tocar.
+  Future<int> removeTagFromMediaBatch(
+    Iterable<String> mediaIds,
+    String rawTag,
+  ) async {
+    final name = _normalizeTag(rawTag);
+    if (name.isEmpty || isReservedTag(name)) return 0;
+    final ids = mediaIds.toList();
+    if (ids.isEmpty) return 0;
+
+    final rows = await _db.query(
+      'tags',
+      columns: ['id'],
+      where: 'name = ?',
+      whereArgs: [name],
+      limit: 1,
     );
+    if (rows.isEmpty) return 0;
+    final tagId = rows.first['id'] as int;
+
+    return _db.transaction((txn) async {
+      var removed = 0;
+      for (final chunk in _chunks(ids)) {
+        final marks = List.filled(chunk.length, '?').join(', ');
+        removed += await txn.delete(
+          'media_tags',
+          where: 'tag_id = ? AND media_id IN ($marks)',
+          whereArgs: [tagId, ...chunk],
+        );
+      }
+      await _refreshMultipleTag(txn, mediaIds: ids);
+      return removed;
+    });
   }
 
   /// Inserta o actualiza un elemento.

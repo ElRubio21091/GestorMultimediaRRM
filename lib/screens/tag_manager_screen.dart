@@ -187,7 +187,7 @@ class _TagManagerScreenState extends State<TagManagerScreen> {
 
   Future<void> _openTagSheet(TagCatalogEntry entry) async {
     var kind = entry.kind;
-    final rule = _rules[entry.name];
+    var rule = _rules[entry.name];
 
     await showModalBottomSheet<void>(
       context: context,
@@ -196,6 +196,9 @@ class _TagManagerScreenState extends State<TagManagerScreen> {
         return StatefulBuilder(
           builder: (sheetContext, setSheetState) {
             final theme = Theme.of(sheetContext);
+            final ruleExtras = (rule?.extras ?? const <TagEntry>[])
+                .where((extra) => !isReservedTag(extra.name))
+                .toList(growable: false);
             return scrollableSheet(
               sheetContext,
               Column(
@@ -222,10 +225,14 @@ class _TagManagerScreenState extends State<TagManagerScreen> {
                     style: theme.textTheme.bodySmall,
                   ),
                   const SizedBox(height: 12),
-                  if (entry.kind == TagKind.comic)
+                  if (isReservedTag(entry.name))
                     Text(
-                      'Etiqueta reservada: se añade y se quita sola al '
-                      'gestionar los cómics. Aquí solo puedes verla.',
+                      entry.name == comicTag
+                          ? 'Etiqueta reservada: se añade y se quita sola al '
+                                'gestionar los cómics. Aquí solo puedes verla.'
+                          : 'Etiqueta reservada: se añade sola cuando la '
+                                'imagen tiene 2 o más personajes. Aquí solo '
+                                'puedes verla.',
                       style: theme.textTheme.bodySmall,
                     )
                   else ...[
@@ -260,8 +267,51 @@ class _TagManagerScreenState extends State<TagManagerScreen> {
                       source: entry.name,
                       suggestions: _allNames,
                       initial: rule,
-                      onSaved: _reload,
+                      onSaved: () async {
+                        await _reload();
+                        final latest = await widget.storage.ruleFor(entry.name);
+                        if (!mounted || !sheetContext.mounted) return;
+                        setSheetState(() => rule = latest);
+                      },
                     ),
+                    if (ruleExtras.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: entry.useCount == 0
+                            ? null
+                            : () async {
+                                final names = ruleExtras
+                                    .map((extra) => extra.name)
+                                    .join(', ');
+                                final ok = await _confirm(
+                                  sheetContext,
+                                  '¿Aplicar la regla a las imágenes existentes?',
+                                  'Se añadirán «$names» a las '
+                                      '${entry.useCount} imágenes que ya '
+                                      'tienen «${entry.name}». No se quita '
+                                      'ninguna etiqueta.',
+                                  'Aplicar',
+                                );
+                                if (!ok || !sheetContext.mounted) return;
+                                final added = await widget.storage
+                                    .applyRuleToExisting(entry.name);
+                                if (!mounted || !sheetContext.mounted) return;
+                                await _reload();
+                                if (!mounted || !sheetContext.mounted) return;
+                                _message(
+                                  added == 0
+                                      ? 'No faltaba ninguna etiqueta por añadir.'
+                                      : 'Regla aplicada: $added etiquetas añadidas.',
+                                );
+                              },
+                        icon: const Icon(Icons.playlist_add_check),
+                        label: Text(
+                          entry.useCount == 0
+                              ? 'Aplicar regla (sin imágenes)'
+                              : 'Aplicar regla a ${entry.useCount} imágenes',
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
